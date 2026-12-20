@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,7 @@ fun PhoneSetupScreen(
     var ip by remember(initialIp) { mutableStateOf(initialIp) }
     val connected by BridgeBus.connected.collectAsState()
     val statusText by BridgeBus.statusText.collectAsState()
+    val lyricOffsetMs by BridgeBus.lyricOffsetMs.collectAsState()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -54,7 +56,7 @@ fun PhoneSetupScreen(
             .fillMaxSize()
             .background(Color(0xFF0D1117))
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = "CarDash Hybrid — Mode HP",
@@ -72,7 +74,7 @@ fun PhoneSetupScreen(
         OutlinedTextField(
             value = ip,
             onValueChange = { ip = it },
-            label = { Text("IP Lokal Head Unit (port 8765)") },
+            label = { Text("IP Lokal Head Unit (tanpa :8765)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -80,9 +82,11 @@ fun PhoneSetupScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = {
-                    onSaveIp(ip)
+                    val cleanIp = ip.trim().removePrefix("ws://").removePrefix("http://").substringBefore(":").substringBefore("/")
+                    ip = cleanIp
+                    onSaveIp(cleanIp)
                     val intent = Intent(context, PhoneBridgeService::class.java).apply {
-                        putExtra(PhoneBridgeService.EXTRA_HU_IP, ip)
+                        putExtra(PhoneBridgeService.EXTRA_HU_IP, cleanIp)
                     }
                     ContextCompat.startForegroundService(context, intent)
                 },
@@ -107,7 +111,7 @@ fun PhoneSetupScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         OutlinedButton(
             onClick = {
@@ -130,6 +134,37 @@ fun PhoneSetupScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("2. Aktifkan Akses Notifikasi (WA, Maps & Musik)")
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "Sync Waktu Lirik: ${String.format("%+.1f dtk", lyricOffsetMs / 1000f)}",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(
+                -1000L to "-1s",
+                -500L to "-0.5s",
+                0L to "Reset",
+                500L to "+0.5s",
+                1000L to "+1s"
+            ).forEach { (delta, label) ->
+                OutlinedButton(
+                    onClick = {
+                        val next = if (delta == 0L) 0L else lyricOffsetMs + delta
+                        BridgeBus.setLyricOffset(next)
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                ) {
+                    Text(label, fontSize = 11.sp, maxLines = 1)
+                }
+            }
         }
 
         Spacer(modifier = Modifier.weight(1f))

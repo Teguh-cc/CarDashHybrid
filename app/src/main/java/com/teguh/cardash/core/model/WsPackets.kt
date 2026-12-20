@@ -49,6 +49,12 @@ data class MediaCmdPacket(
 )
 
 @Serializable
+data class LyricOffsetPacket(
+    val type: String = "lyric_offset",
+    @SerialName("offset_ms") val offsetMs: Long = 0L
+)
+
+@Serializable
 data class PacketHeader(
     val type: String
 )

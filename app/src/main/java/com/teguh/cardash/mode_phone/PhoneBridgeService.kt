@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.teguh.cardash.core.model.GpsPacket
+import com.teguh.cardash.core.model.LyricOffsetPacket
 import com.teguh.cardash.core.model.MediaCmdPacket
 import com.teguh.cardash.core.model.PacketHeader
 import com.teguh.cardash.core.util.SpeedFilter
@@ -42,7 +43,7 @@ class PhoneBridgeService : Service() {
         .build()
 
     private var webSocket: WebSocket? = null
-    private var targetIp: String = "192.168.43.100"
+    private var targetIp: String = "172.23.36.10"
     private var locationManager: LocationManager? = null
     private var mediaObserver: MediaObserver? = null
 
@@ -72,6 +73,11 @@ class PhoneBridgeService : Service() {
         scope.launch {
             BridgeBus.navEvents.collect { sendJson(json.encodeToString(it)) }
         }
+        scope.launch {
+            BridgeBus.lyricOffsetMs.collect { offset ->
+                sendJson(json.encodeToString(LyricOffsetPacket(offsetMs = offset)))
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -79,7 +85,10 @@ class PhoneBridgeService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        targetIp = intent?.getStringExtra(EXTRA_HU_IP)?.ifBlank { targetIp } ?: targetIp
+        val rawIp = intent?.getStringExtra(EXTRA_HU_IP)?.trim().orEmpty()
+        if (rawIp.isNotBlank()) {
+            targetIp = rawIp.removePrefix("ws://").removePrefix("http://").substringBefore(":").substringBefore("/")
+        }
         startGpsUpdates()
         connectWebSocket()
         return START_STICKY
@@ -112,6 +121,8 @@ class PhoneBridgeService : Service() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 BridgeBus.setConnectionState(true, "Terhubung ke $targetIp:8765")
                 updateNotification("Terhubung ke Head Unit ($targetIp)")
+                // Kirim offset lirik terakhir saat baru terhubung
+                sendJson(json.encodeToString(LyricOffsetPacket(offsetMs = BridgeBus.lyricOffsetMs.value)))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {

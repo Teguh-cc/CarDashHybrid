@@ -1,6 +1,7 @@
 package com.teguh.cardash.mode_hu.server
 
 import com.teguh.cardash.core.model.GpsPacket
+import com.teguh.cardash.core.model.LyricOffsetPacket
 import com.teguh.cardash.core.model.MediaCmdPacket
 import com.teguh.cardash.core.model.MediaPacket
 import com.teguh.cardash.core.model.NavPacket
@@ -43,6 +44,9 @@ class DashWsServer(private val port: Int = 8765) {
 
     private val _waNotif = MutableStateFlow<WaNotifPacket?>(null)
     val waNotif = _waNotif.asStateFlow()
+
+    private val _lyricOffsetMs = MutableStateFlow(0L)
+    val lyricOffsetMs = _lyricOffsetMs.asStateFlow()
 
     private val _clientConnected = MutableStateFlow(false)
     val clientConnected = _clientConnected.asStateFlow()
@@ -100,6 +104,7 @@ class DashWsServer(private val port: Int = 8765) {
                 "nav" -> _nav.value = json.decodeFromString<NavPacket>(raw)
                 "media" -> _media.value = json.decodeFromString<MediaPacket>(raw)
                 "wa_notif" -> _waNotif.value = json.decodeFromString<WaNotifPacket>(raw)
+                "lyric_offset" -> _lyricOffsetMs.value = json.decodeFromString<LyricOffsetPacket>(raw).offsetMs
             }
         } catch (_: Exception) {
         }

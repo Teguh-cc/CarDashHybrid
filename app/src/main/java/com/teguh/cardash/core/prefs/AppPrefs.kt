@@ -34,7 +34,7 @@ class AppPrefs(private val context: Context) {
     }
 
     val huIp: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[Keys.HU_IP] ?: "192.168.43.100"
+        prefs[Keys.HU_IP] ?: "172.23.36.10"
     }
 
     val darkMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -50,7 +50,7 @@ class AppPrefs(private val context: Context) {
     }
 
     suspend fun setHuIp(ip: String) {
-        context.dataStore.edit { it[Keys.HU_IP] = ip.trim() }
+        context.dataStore.edit { it[Keys.HU_IP] = ip.trim().substringBefore(":") }
     }
 
     suspend fun setDarkMode(dark: Boolean) {

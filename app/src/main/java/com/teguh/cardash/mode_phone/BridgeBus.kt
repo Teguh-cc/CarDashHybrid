@@ -14,6 +14,9 @@ object BridgeBus {
     private val _navEvents = MutableSharedFlow<NavPacket>(extraBufferCapacity = 4)
     val navEvents = _navEvents.asSharedFlow()
 
+    private val _lyricOffsetMs = MutableStateFlow(0L)
+    val lyricOffsetMs = _lyricOffsetMs.asStateFlow()
+
     private val _connected = MutableStateFlow(false)
     val connected = _connected.asStateFlow()
 
@@ -26,6 +29,10 @@ object BridgeBus {
 
     fun emitNav(packet: NavPacket) {
         _navEvents.tryEmit(packet)
+    }
+
+    fun setLyricOffset(offsetMs: Long) {
+        _lyricOffsetMs.value = offsetMs
     }
 
     fun setConnectionState(isConnected: Boolean, text: String) {

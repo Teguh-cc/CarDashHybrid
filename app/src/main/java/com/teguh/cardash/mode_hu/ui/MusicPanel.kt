@@ -53,6 +53,7 @@ import kotlinx.coroutines.delay
 fun MusicPanel(
     media: MediaPacket,
     lrcClient: LrcLibClient,
+    lyricOffsetMs: Long = 0L,
     onCommand: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -83,7 +84,9 @@ fun MusicPanel(
         }
     }
 
-    val activeIdx = remember(lyrics, currentPosMs) { LrcParser.activeIndex(lyrics, currentPosMs) }
+    val activeIdx = remember(lyrics, currentPosMs, lyricOffsetMs) {
+        LrcParser.activeIndex(lyrics, (currentPosMs + lyricOffsetMs).coerceAtLeast(0L))
+    }
     val prevLine = if (activeIdx > 0) lyrics[activeIdx - 1].text else ""
     val activeLine = if (activeIdx in lyrics.indices) lyrics[activeIdx].text else if (media.title.isBlank()) "Putar musik di HP" else "♪"
     val nextLine = if (activeIdx >= 0 && activeIdx + 1 < lyrics.size) lyrics[activeIdx + 1].text else ""

@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val mode by prefs.appMode.collectAsState(initial = AppMode.UNSET)
             val darkMode by prefs.darkMode.collectAsState(initial = true)
-            val huIp by prefs.huIp.collectAsState(initial = "192.168.43.100")
+            val huIp by prefs.huIp.collectAsState(initial = "172.23.36.10")
             val speedLimit by prefs.speedLimitWarn.collectAsState(initial = 80)
 
             MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
@@ -116,8 +117,12 @@ private fun ModeSelectorScreen(onSelect: (AppMode) -> Unit) {
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
             ) {
-                Text("Mode Head Unit
-(YT9216BJ)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Mode Head Unit\n(YT9216BJ)",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
             }
 
             Button(
@@ -128,8 +133,12 @@ private fun ModeSelectorScreen(onSelect: (AppMode) -> Unit) {
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
             ) {
-                Text("Mode HP
-(Samsung Bridge)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Mode HP\n(Samsung Bridge)",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

@@ -75,6 +75,7 @@ fun HuDashboardScreen(
     val nav by server.nav.collectAsState()
     val media by server.media.collectAsState()
     val waNotif by server.waNotif.collectAsState()
+    val lyricOffsetMs by server.lyricOffsetMs.collectAsState()
     val connected by server.clientConnected.collectAsState()
 
     LaunchedEffect(waNotif?.timestamp) {
@@ -117,7 +118,7 @@ fun HuDashboardScreen(
                         nav = nav,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(12.dp)
+                            .padding(top = 36.dp, start = 12.dp, end = 12.dp)
                     )
                 }
 
@@ -125,7 +126,7 @@ fun HuDashboardScreen(
                     darkMode = darkMode,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(12.dp)
+                        .padding(top = 36.dp, start = 12.dp, end = 12.dp)
                 )
 
                 SpeedometerGauge(
@@ -161,6 +162,7 @@ fun HuDashboardScreen(
                 MusicPanel(
                     media = media,
                     lrcClient = lrcClient,
+                    lyricOffsetMs = lyricOffsetMs,
                     onCommand = { action -> server.sendMediaCommand(action) },
                     modifier = Modifier
                         .fillMaxWidth()

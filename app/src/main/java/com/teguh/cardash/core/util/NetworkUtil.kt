@@ -10,10 +10,17 @@ import java.net.NetworkInterface
 object NetworkUtil {
     fun getLocalIpAddress(): String {
         return try {
-            NetworkInterface.getNetworkInterfaces().toList()
-                .flatMap { it.inetAddresses.toList() }
-                .firstOrNull { !it.isLoopbackAddress && it is Inet4Address }
-                ?.hostAddress ?: "127.0.0.1"
+            val interfaces = NetworkInterface.getNetworkInterfaces().toList()
+            val candidates = interfaces
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { iface -> iface.inetAddresses.toList().map { iface.name to it } }
+                .filter { (_, addr) -> !addr.isLoopbackAddress && addr is Inet4Address }
+
+            val wifiAddr = candidates.firstOrNull { (name, _) ->
+                name.startsWith("wlan", ignoreCase = true)
+            }?.second?.hostAddress
+
+            wifiAddr ?: candidates.firstOrNull()?.second?.hostAddress ?: "127.0.0.1"
         } catch (_: Exception) {
             "127.0.0.1"
         }
