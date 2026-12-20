@@ -1,0 +1,107 @@
+package com.teguh.cardash.mode_hu.server
+
+import com.teguh.cardash.core.model.GpsPacket
+import com.teguh.cardash.core.model.MediaCmdPacket
+import com.teguh.cardash.core.model.MediaPacket
+import com.teguh.cardash.core.model.NavPacket
+import com.teguh.cardash.core.model.PacketHeader
+import com.teguh.cardash.core.model.WaNotifPacket
+import io.ktor.server.application.install
+import io.ktor.server.cio.CIO
+import io.ktor.server.engine.ApplicationEngine
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketSession
+import io.ktor.websocket.readText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.concurrent.CopyOnWriteArraySet
+
+class DashWsServer(private val port: Int = 8765) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sessions = CopyOnWriteArraySet<WebSocketSession>()
+    private var engine: ApplicationEngine? = null
+
+    private val _gps = MutableStateFlow(GpsPacket(lat = -6.4025, lon = 106.7942, bearing = 0f, speedKmh = 0))
+    val gps = _gps.asStateFlow()
+
+    private val _nav = MutableStateFlow(NavPacket(active = false))
+    val nav = _nav.asStateFlow()
+
+    private val _media = MutableStateFlow(MediaPacket())
+    val media = _media.asStateFlow()
+
+    private val _waNotif = MutableStateFlow<WaNotifPacket?>(null)
+    val waNotif = _waNotif.asStateFlow()
+
+    private val _clientConnected = MutableStateFlow(false)
+    val clientConnected = _clientConnected.asStateFlow()
+
+    fun start() {
+        if (engine != null) return
+        engine = embeddedServer(CIO, port = port) {
+            install(WebSockets)
+            routing {
+                webSocket("/ws") {
+                    sessions.add(this)
+                    _clientConnected.value = sessions.isNotEmpty()
+                    try {
+                        for (frame in incoming) {
+                            if (frame is Frame.Text) {
+                                handleMessage(frame.readText())
+                            }
+                        }
+                    } finally {
+                        sessions.remove(this)
+                        _clientConnected.value = sessions.isNotEmpty()
+                    }
+                }
+            }
+        }.start(wait = false)
+    }
+
+    fun stop() {
+        engine?.stop(500, 1000)
+        engine = null
+        sessions.clear()
+        _clientConnected.value = false
+    }
+
+    fun clearWaNotif() {
+        _waNotif.value = null
+    }
+
+    fun sendMediaCommand(action: String) {
+        val payload = json.encodeToString(MediaCmdPacket(action = action))
+        scope.launch {
+            sessions.forEach { session ->
+                try {
+                    session.send(Frame.Text(payload))
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun handleMessage(raw: String) {
+        try {
+            when (json.decodeFromString<PacketHeader>(raw).type) {
+                "gps" -> _gps.value = json.decodeFromString<GpsPacket>(raw)
+                "nav" -> _nav.value = json.decodeFromString<NavPacket>(raw)
+                "media" -> _media.value = json.decodeFromString<MediaPacket>(raw)
+                "wa_notif" -> _waNotif.value = json.decodeFromString<WaNotifPacket>(raw)
+            }
+        } catch (_: Exception) {
+        }
+    }
+}
