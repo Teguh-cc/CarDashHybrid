@@ -123,6 +123,7 @@ class PhoneBridgeService : Service() {
                 updateNotification("Terhubung ke Head Unit ($targetIp)")
                 // Kirim offset lirik terakhir saat baru terhubung
                 sendJson(json.encodeToString(LyricOffsetPacket(offsetMs = BridgeBus.lyricOffsetMs.value)))
+                mediaObserver?.emitCurrent()
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
