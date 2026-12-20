@@ -116,8 +116,7 @@ private fun ModeSelectorScreen(onSelect: (AppMode) -> Unit) {
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
             ) {
-                Text("Mode Head Unit
-(YT9216BJ)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Mode Head Unit\n(YT9216BJ)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
 
             Button(
@@ -128,8 +127,7 @@ private fun ModeSelectorScreen(onSelect: (AppMode) -> Unit) {
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
             ) {
-                Text("Mode HP
-(Samsung Bridge)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Mode HP\n(Samsung Bridge)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
