@@ -75,7 +75,7 @@ class MediaObserver(
         emitCurrent()
     }
 
-    private fun emitCurrent() {
+    fun emitCurrent() {
         val c = activeController ?: return
         val meta = c.metadata
         val state = c.playbackState
