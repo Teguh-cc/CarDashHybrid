@@ -121,7 +121,6 @@ class PhoneBridgeService : Service() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 BridgeBus.setConnectionState(true, "Terhubung ke $targetIp:8765")
                 updateNotification("Terhubung ke Head Unit ($targetIp)")
-                // Kirim offset lirik terakhir saat baru terhubung
                 sendJson(json.encodeToString(LyricOffsetPacket(offsetMs = BridgeBus.lyricOffsetMs.value)))
                 mediaObserver?.emitCurrent()
             }

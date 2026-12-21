@@ -22,6 +22,8 @@ class AppPrefs(private val context: Context) {
         val APP_MODE = stringPreferencesKey("app_mode")
         val HU_IP = stringPreferencesKey("hu_ip")
         val DARK_MODE = booleanPreferencesKey("dark_mode")
+        val USE_RASTER_MAP = booleanPreferencesKey("use_raster_map")
+        val NORTH_UP = booleanPreferencesKey("north_up")
         val SPEED_LIMIT_WARN = intPreferencesKey("speed_limit_warn")
     }
 
@@ -41,6 +43,14 @@ class AppPrefs(private val context: Context) {
         prefs[Keys.DARK_MODE] ?: true
     }
 
+    val useRasterMap: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.USE_RASTER_MAP] ?: true
+    }
+
+    val northUp: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.NORTH_UP] ?: true
+    }
+
     val speedLimitWarn: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[Keys.SPEED_LIMIT_WARN] ?: 80
     }
@@ -55,6 +65,14 @@ class AppPrefs(private val context: Context) {
 
     suspend fun setDarkMode(dark: Boolean) {
         context.dataStore.edit { it[Keys.DARK_MODE] = dark }
+    }
+
+    suspend fun setUseRasterMap(raster: Boolean) {
+        context.dataStore.edit { it[Keys.USE_RASTER_MAP] = raster }
+    }
+
+    suspend fun setNorthUp(northUp: Boolean) {
+        context.dataStore.edit { it[Keys.NORTH_UP] = northUp }
     }
 
     suspend fun setSpeedLimitWarn(limit: Int) {

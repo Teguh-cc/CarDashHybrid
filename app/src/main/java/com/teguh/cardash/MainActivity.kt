@@ -49,6 +49,8 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val mode by prefs.appMode.collectAsState(initial = AppMode.UNSET)
             val darkMode by prefs.darkMode.collectAsState(initial = true)
+            val useRasterMap by prefs.useRasterMap.collectAsState(initial = true)
+            val northUp by prefs.northUp.collectAsState(initial = true)
             val huIp by prefs.huIp.collectAsState(initial = "172.23.36.10")
             val speedLimit by prefs.speedLimitWarn.collectAsState(initial = 80)
 
@@ -59,8 +61,12 @@ class MainActivity : ComponentActivity() {
                     )
                     AppMode.HEAD_UNIT -> HuDashboardScreen(
                         darkMode = darkMode,
+                        useRasterMap = useRasterMap,
+                        northUp = northUp,
                         speedLimitWarn = speedLimit,
                         onToggleDarkMode = { scope.launch { prefs.setDarkMode(it) } },
+                        onToggleRasterMap = { scope.launch { prefs.setUseRasterMap(it) } },
+                        onToggleNorthUp = { scope.launch { prefs.setNorthUp(it) } },
                         onSwitchMode = { scope.launch { prefs.setAppMode(AppMode.UNSET) } }
                     )
                     AppMode.PHONE -> PhoneSetupScreen(

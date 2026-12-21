@@ -5,15 +5,43 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.location.Location
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.teguh.cardash.core.model.GpsPacket
 import org.maplibre.android.camera.CameraPosition
@@ -29,22 +57,29 @@ import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.Point
+import kotlin.math.abs
 
 @Composable
 fun MapPanel(
     gps: GpsPacket,
     darkMode: Boolean,
+    useRasterMap: Boolean,
+    northUp: Boolean,
+    onToggleNorthUp: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val mapView = remember { MapView(context) }
-    val styleUrl = if (darkMode) {
-        "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
-    } else {
-        "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
-    }
 
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    var followUser by remember { mutableStateOf(true) }
+
+    // Koordinat & bearing terakhir saat kamera digerakkan (anti-flicker saat mobil diam)
+    var lastCamLat by remember { mutableStateOf(gps.lat) }
+    var lastCamLon by remember { mutableStateOf(gps.lon) }
+    var lastCamBearing by remember { mutableFloatStateOf(gps.bearing) }
+
+    val styleKey = "${darkMode}_${useRasterMap}"
 
     DisposableEffect(mapView) {
         mapView.onStart()
@@ -56,17 +91,46 @@ fun MapPanel(
         }
     }
 
-    // Load style hanya ketika tema berubah (bukan setiap update GPS)
-    LaunchedEffect(mapRef, styleUrl) {
-        mapRef?.setStyle(styleUrl) { style ->
+    // Load style hanya ketika tema atau mode Raster/Vektor berubah
+    LaunchedEffect(mapRef, styleKey) {
+        val map = mapRef ?: return@LaunchedEffect
+        val builder = if (useRasterMap) {
+            Style.Builder().fromJson(buildCartoRasterStyleJson(darkMode))
+        } else {
+            val url = if (darkMode) {
+                "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
+            } else {
+                "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
+            }
+            Style.Builder().fromUri(url)
+        }
+        map.setStyle(builder) { style ->
             ensureCarArrowMarker(style, gps.lat, gps.lon, gps.bearing)
         }
     }
 
-    // Update kamera dan posisi/arah panah mobil setiap GPS berubah
-    LaunchedEffect(mapRef, gps.lat, gps.lon, gps.bearing) {
+    // Re-center otomatis saat northUp diubah selama sedang mode followUser
+    LaunchedEffect(northUp) {
         val map = mapRef ?: return@LaunchedEffect
-        val target = LatLng(gps.lat, gps.lon)
+        if (followUser) {
+            val targetBearing = if (northUp) 0.0 else gps.bearing.toDouble()
+            val targetTilt = if (northUp) 0.0 else 35.0
+            val pos = CameraPosition.Builder()
+                .target(LatLng(gps.lat, gps.lon))
+                .zoom(16.0)
+                .tilt(targetTilt)
+                .bearing(targetBearing)
+                .build()
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 400)
+            lastCamBearing = gps.bearing
+        }
+    }
+
+    // Update posisi panah mobil setiap GPS masuk, namun gerakkan kamera HANYA jika:
+    // 1. Sedang mode followUser (tidak sedang digeser manual), AND
+    // 2. Berpindah > 5 meter atau bearing berubah > 8 derajat (saat heading-up)
+    LaunchedEffect(mapRef, gps.lat, gps.lon, gps.bearing, followUser, northUp) {
+        val map = mapRef ?: return@LaunchedEffect
         map.getStyle { style ->
             val src = style.getSourceAs<GeoJsonSource>("car-source")
             if (src != null) {
@@ -75,34 +139,182 @@ fun MapPanel(
                 ensureCarArrowMarker(style, gps.lat, gps.lon, gps.bearing)
             }
         }
-        val pos = CameraPosition.Builder()
-            .target(target)
-            .zoom(16.0)
-            .tilt(35.0)
-            .bearing(gps.bearing.toDouble())
-            .build()
-        map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 500)
+
+        if (!followUser) return@LaunchedEffect
+
+        val distResults = FloatArray(1)
+        Location.distanceBetween(lastCamLat, lastCamLon, gps.lat, gps.lon, distResults)
+        val movedMeters = distResults[0]
+        val bearingDiff = angleDiff(lastCamBearing, gps.bearing)
+
+        val shouldMoveCamera = movedMeters > 5.0f || (!northUp && bearingDiff > 8.0f)
+        if (shouldMoveCamera) {
+            lastCamLat = gps.lat
+            lastCamLon = gps.lon
+            lastCamBearing = gps.bearing
+            val targetBearing = if (northUp) 0.0 else gps.bearing.toDouble()
+            val targetTilt = if (northUp) 0.0 else 35.0
+            val pos = CameraPosition.Builder()
+                .target(LatLng(gps.lat, gps.lon))
+                .zoom(map.cameraPosition.zoom.coerceAtLeast(15.5))
+                .tilt(targetTilt)
+                .bearing(targetBearing)
+                .build()
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 500)
+        }
     }
 
-    AndroidView(
-        factory = {
-            mapView.apply {
-                getMapAsync { map ->
-                    mapRef = map
-                    map.uiSettings.isCompassEnabled = false
-                    map.uiSettings.isAttributionEnabled = false
-                    map.uiSettings.isLogoEnabled = false
-                    val initial = CameraPosition.Builder()
-                        .target(LatLng(gps.lat, gps.lon))
-                        .zoom(15.5)
-                        .tilt(35.0)
-                        .build()
-                    map.moveCamera(CameraUpdateFactory.newCameraPosition(initial))
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = {
+                mapView.apply {
+                    getMapAsync { map ->
+                        mapRef = map
+                        map.uiSettings.isCompassEnabled = false
+                        map.uiSettings.isAttributionEnabled = false
+                        map.uiSettings.isLogoEnabled = false
+
+                        // Deteksi geser/zoom manual oleh pengguna seperti di Google Maps
+                        map.addOnCameraMoveStartedListener { reason ->
+                            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                                followUser = false
+                            }
+                        }
+
+                        val initial = CameraPosition.Builder()
+                            .target(LatLng(gps.lat, gps.lon))
+                            .zoom(16.0)
+                            .tilt(if (northUp) 0.0 else 35.0)
+                            .bearing(if (northUp) 0.0 else gps.bearing.toDouble())
+                            .build()
+                        map.moveCamera(CameraUpdateFactory.newCameraPosition(initial))
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Tombol kontrol peta (kanan bawah area peta)
+        val btnBg = if (darkMode) androidx.compose.ui.graphics.Color(0xD911161D) else androidx.compose.ui.graphics.Color(0xEBFFFFFF)
+        val btnFg = if (darkMode) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF0F172A)
+        val borderCol = if (darkMode) androidx.compose.ui.graphics.Color(0x33FFFFFF) else androidx.compose.ui.graphics.Color(0x22000000)
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(12.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Tombol toggle cepat North-Up / Heading-Up
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(btnBg)
+                    .border(1.dp, borderCol, RoundedCornerShape(20.dp))
+                    .clickable { onToggleNorthUp(!northUp) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = if (northUp) Icons.Rounded.Explore else Icons.Rounded.Navigation,
+                    contentDescription = "Mode Arah Peta",
+                    tint = if (northUp) androidx.compose.ui.graphics.Color(0xFF38BDF8) else androidx.compose.ui.graphics.Color(0xFF22C55E),
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (northUp) "North-Up" else "Ikut Arah",
+                    color = btnFg,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            // Tombol Re-center (muncul HANYA jika peta digerakkan secara manual)
+            AnimatedVisibility(
+                visible = !followUser,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(androidx.compose.ui.graphics.Color(0xFF2563EB))
+                        .clickable {
+                            followUser = true
+                            lastCamLat = gps.lat
+                            lastCamLon = gps.lon
+                            lastCamBearing = gps.bearing
+                            mapRef?.let { map ->
+                                val pos = CameraPosition.Builder()
+                                    .target(LatLng(gps.lat, gps.lon))
+                                    .zoom(16.0)
+                                    .tilt(if (northUp) 0.0 else 35.0)
+                                    .bearing(if (northUp) 0.0 else gps.bearing.toDouble())
+                                    .build()
+                                map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 500)
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MyLocation,
+                        contentDescription = "Re-center",
+                        tint = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Re-center",
+                        color = androidx.compose.ui.graphics.Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
-        },
-        modifier = modifier
-    )
+        }
+    }
+}
+
+private fun angleDiff(a: Float, b: Float): Float {
+    val diff = abs(a - b) % 360f
+    return if (diff > 180f) 360f - diff else diff
+}
+
+private fun buildCartoRasterStyleJson(darkMode: Boolean): String {
+    val theme = if (darkMode) "dark_all" else "light_all"
+    val bgHex = if (darkMode) "#0b0e14" else "#e8edf2"
+    return """
+        {
+          "version": 8,
+          "sources": {
+            "carto-raster": {
+              "type": "raster",
+              "tiles": [
+                "https://basemaps.cartocdn.com/rastertiles/$theme/{z}/{x}/{y}@2x.png"
+              ],
+              "tileSize": 256,
+              "maxzoom": 19
+            }
+          },
+          "layers": [
+            {
+              "id": "bg",
+              "type": "background",
+              "paint": { "background-color": "$bgHex" }
+            },
+            {
+              "id": "carto-raster-layer",
+              "type": "raster",
+              "source": "carto-raster",
+              "minzoom": 0,
+              "maxzoom": 20
+            }
+          ]
+        }
+    """.trimIndent()
 }
 
 private fun buildCarFeature(lat: Double, lon: Double, bearing: Float): Feature {

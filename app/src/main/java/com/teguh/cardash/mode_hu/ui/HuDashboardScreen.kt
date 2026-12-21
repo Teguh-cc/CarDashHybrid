@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Home
@@ -58,8 +60,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun HuDashboardScreen(
     darkMode: Boolean,
+    useRasterMap: Boolean,
+    northUp: Boolean,
     speedLimitWarn: Int,
     onToggleDarkMode: (Boolean) -> Unit,
+    onToggleRasterMap: (Boolean) -> Unit,
+    onToggleNorthUp: (Boolean) -> Unit,
     onSwitchMode: () -> Unit
 ) {
     val server = remember { DashWsServer(port = 8765) }
@@ -110,6 +116,9 @@ fun HuDashboardScreen(
                 MapPanel(
                     gps = gps,
                     darkMode = darkMode,
+                    useRasterMap = useRasterMap,
+                    northUp = northUp,
+                    onToggleNorthUp = onToggleNorthUp,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -228,14 +237,18 @@ fun HuDashboardScreen(
             onDismissRequest = { showSettings = false },
             title = { Text("Pengaturan Head Unit") },
             text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text("Masukkan IP ini di Mode HP:", fontSize = 13.sp)
                     Text(localIp, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     qrBitmap?.let {
                         Image(
                             bitmap = it.asImageBitmap(),
                             contentDescription = "QR IP",
-                            modifier = Modifier.size(170.dp)
+                            modifier = Modifier.size(150.dp)
                         )
                     }
                     Row(
@@ -243,8 +256,30 @@ fun HuDashboardScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Tema Gelap (Dark Mode)")
+                        Text("Tema Gelap (Dark Mode)", fontSize = 13.sp)
                         Switch(checked = darkMode, onCheckedChange = onToggleDarkMode)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Peta Ringan (Raster Tile)", fontSize = 13.sp)
+                            Text("Anti-blank di YT9216BJ", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                        }
+                        Switch(checked = useRasterMap, onCheckedChange = onToggleRasterMap)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Peta North-Up", fontSize = 13.sp)
+                            Text("Utara selalu di atas", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                        }
+                        Switch(checked = northUp, onCheckedChange = onToggleNorthUp)
                     }
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(onClick = {
