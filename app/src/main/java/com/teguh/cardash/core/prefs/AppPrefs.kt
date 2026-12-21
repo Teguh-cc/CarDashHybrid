@@ -23,6 +23,8 @@ class AppPrefs(private val context: Context) {
         val HU_IP = stringPreferencesKey("hu_ip")
         val DARK_MODE = booleanPreferencesKey("dark_mode")
         val USE_RASTER_MAP = booleanPreferencesKey("use_raster_map")
+        val MAP_STYLE = stringPreferencesKey("map_style") // voyager | dark | light
+        val CARTO_API_KEY = stringPreferencesKey("carto_api_key")
         val NORTH_UP = booleanPreferencesKey("north_up")
         val SPEED_LIMIT_WARN = intPreferencesKey("speed_limit_warn")
     }
@@ -47,6 +49,14 @@ class AppPrefs(private val context: Context) {
         prefs[Keys.USE_RASTER_MAP] ?: true
     }
 
+    val mapStyle: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.MAP_STYLE] ?: "voyager"
+    }
+
+    val cartoApiKey: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.CARTO_API_KEY] ?: ""
+    }
+
     val northUp: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.NORTH_UP] ?: true
     }
@@ -69,6 +79,14 @@ class AppPrefs(private val context: Context) {
 
     suspend fun setUseRasterMap(raster: Boolean) {
         context.dataStore.edit { it[Keys.USE_RASTER_MAP] = raster }
+    }
+
+    suspend fun setMapStyle(style: String) {
+        context.dataStore.edit { it[Keys.MAP_STYLE] = style }
+    }
+
+    suspend fun setCartoApiKey(key: String) {
+        context.dataStore.edit { it[Keys.CARTO_API_KEY] = key.trim() }
     }
 
     suspend fun setNorthUp(northUp: Boolean) {

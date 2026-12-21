@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
@@ -64,6 +63,8 @@ fun MapPanel(
     gps: GpsPacket,
     darkMode: Boolean,
     useRasterMap: Boolean,
+    mapStyle: String, // "voyager" | "dark" | "light"
+    cartoApiKey: String,
     northUp: Boolean,
     onToggleNorthUp: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -79,7 +80,8 @@ fun MapPanel(
     var lastCamLon by remember { mutableStateOf(gps.lon) }
     var lastCamBearing by remember { mutableFloatStateOf(gps.bearing) }
 
-    val styleKey = "${darkMode}_${useRasterMap}"
+    val cleanKey = cartoApiKey.trim()
+    val styleKey = "${mapStyle}_${useRasterMap}_${cleanKey}"
 
     DisposableEffect(mapView) {
         mapView.onStart()
@@ -91,17 +93,25 @@ fun MapPanel(
         }
     }
 
-    // Load style hanya ketika tema atau mode Raster/Vektor berubah
+    // Load style hanya ketika tema, mode Raster/Vektor, atau API key berubah
     LaunchedEffect(mapRef, styleKey) {
         val map = mapRef ?: return@LaunchedEffect
+        val keySuffix = if (cleanKey.isNotEmpty()) "?key=$cleanKey" else ""
         val builder = if (useRasterMap) {
-            Style.Builder().fromJson(buildCartoRasterStyleJson(darkMode))
-        } else {
-            val url = if (darkMode) {
-                "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
-            } else {
-                "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
+            val rasterName = when (mapStyle) {
+                "dark" -> "dark_all"
+                "light" -> "light_all"
+                else -> "voyager"
             }
+            val bgHex = if (mapStyle == "dark") "#0b0e14" else "#e8edf2"
+            Style.Builder().fromJson(buildCartoRasterStyleJson(rasterName, bgHex, keySuffix))
+        } else {
+            val vectorName = when (mapStyle) {
+                "dark" -> "dark-matter-gl-style"
+                "light" -> "positron-gl-style"
+                else -> "voyager-gl-style"
+            }
+            val url = "https://basemaps.cartocdn.com/gl/$vectorName/style.json$keySuffix"
             Style.Builder().fromUri(url)
         }
         map.setStyle(builder) { style ->
@@ -283,9 +293,7 @@ private fun angleDiff(a: Float, b: Float): Float {
     return if (diff > 180f) 360f - diff else diff
 }
 
-private fun buildCartoRasterStyleJson(darkMode: Boolean): String {
-    val theme = if (darkMode) "dark_all" else "light_all"
-    val bgHex = if (darkMode) "#0b0e14" else "#e8edf2"
+private fun buildCartoRasterStyleJson(rasterName: String, bgHex: String, keySuffix: String): String {
     return """
         {
           "version": 8,
@@ -293,7 +301,7 @@ private fun buildCartoRasterStyleJson(darkMode: Boolean): String {
             "carto-raster": {
               "type": "raster",
               "tiles": [
-                "https://basemaps.cartocdn.com/rastertiles/$theme/{z}/{x}/{y}@2x.png"
+                "https://basemaps.cartocdn.com/rastertiles/$rasterName/{z}/{x}/{y}.png$keySuffix"
               ],
               "tileSize": 256,
               "maxzoom": 19

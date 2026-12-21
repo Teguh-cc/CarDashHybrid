@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
             val mode by prefs.appMode.collectAsState(initial = AppMode.UNSET)
             val darkMode by prefs.darkMode.collectAsState(initial = true)
             val useRasterMap by prefs.useRasterMap.collectAsState(initial = true)
+            val mapStyle by prefs.mapStyle.collectAsState(initial = "voyager")
+            val cartoApiKey by prefs.cartoApiKey.collectAsState(initial = "")
             val northUp by prefs.northUp.collectAsState(initial = true)
             val huIp by prefs.huIp.collectAsState(initial = "172.23.36.10")
             val speedLimit by prefs.speedLimitWarn.collectAsState(initial = 80)
@@ -62,10 +64,14 @@ class MainActivity : ComponentActivity() {
                     AppMode.HEAD_UNIT -> HuDashboardScreen(
                         darkMode = darkMode,
                         useRasterMap = useRasterMap,
+                        mapStyle = mapStyle,
+                        cartoApiKey = cartoApiKey,
                         northUp = northUp,
                         speedLimitWarn = speedLimit,
                         onToggleDarkMode = { scope.launch { prefs.setDarkMode(it) } },
                         onToggleRasterMap = { scope.launch { prefs.setUseRasterMap(it) } },
+                        onChangeMapStyle = { scope.launch { prefs.setMapStyle(it) } },
+                        onSaveCartoApiKey = { scope.launch { prefs.setCartoApiKey(it) } },
                         onToggleNorthUp = { scope.launch { prefs.setNorthUp(it) } },
                         onSwitchMode = { scope.launch { prefs.setAppMode(AppMode.UNSET) } }
                     )

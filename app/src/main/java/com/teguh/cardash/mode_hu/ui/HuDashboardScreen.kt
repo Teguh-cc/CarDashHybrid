@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,9 +31,12 @@ import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,10 +65,14 @@ import kotlinx.coroutines.delay
 fun HuDashboardScreen(
     darkMode: Boolean,
     useRasterMap: Boolean,
+    mapStyle: String,
+    cartoApiKey: String,
     northUp: Boolean,
     speedLimitWarn: Int,
     onToggleDarkMode: (Boolean) -> Unit,
     onToggleRasterMap: (Boolean) -> Unit,
+    onChangeMapStyle: (String) -> Unit,
+    onSaveCartoApiKey: (String) -> Unit,
     onToggleNorthUp: (Boolean) -> Unit,
     onSwitchMode: () -> Unit
 ) {
@@ -117,6 +125,8 @@ fun HuDashboardScreen(
                     gps = gps,
                     darkMode = darkMode,
                     useRasterMap = useRasterMap,
+                    mapStyle = mapStyle,
+                    cartoApiKey = cartoApiKey,
                     northUp = northUp,
                     onToggleNorthUp = onToggleNorthUp,
                     modifier = Modifier.fillMaxSize()
@@ -232,9 +242,13 @@ fun HuDashboardScreen(
         val localIp = remember { NetworkUtil.getLocalIpAddress() }
         val wsUrl = "ws://$localIp:8765/ws"
         val qrBitmap = remember(wsUrl) { NetworkUtil.generateQrBitmap(wsUrl, 280) }
+        var keyDraft by remember(cartoApiKey) { mutableStateOf(cartoApiKey) }
 
         AlertDialog(
-            onDismissRequest = { showSettings = false },
+            onDismissRequest = {
+                onSaveCartoApiKey(keyDraft)
+                showSettings = false
+            },
             title = { Text("Pengaturan Head Unit") },
             text = {
                 Column(
@@ -248,15 +262,64 @@ fun HuDashboardScreen(
                         Image(
                             bitmap = it.asImageBitmap(),
                             contentDescription = "QR IP",
-                            modifier = Modifier.size(150.dp)
+                            modifier = Modifier.size(130.dp)
                         )
                     }
+
+                    OutlinedTextField(
+                        value = keyDraft,
+                        onValueChange = { keyDraft = it },
+                        label = { Text("CARTO API Key") },
+                        placeholder = { Text("Tempel API key CARTO") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "Gaya Peta CARTO",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.Start)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "voyager" to "Voyager",
+                            "dark" to "Dark",
+                            "light" to "Light"
+                        ).forEach { (id, label) ->
+                            val selected = mapStyle == id
+                            if (selected) {
+                                Button(
+                                    onClick = { onChangeMapStyle(id) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                                ) {
+                                    Text(label, fontSize = 12.sp, maxLines = 1)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onChangeMapStyle(id) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                                ) {
+                                    Text(label, fontSize = 12.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Tema Gelap (Dark Mode)", fontSize = 13.sp)
+                        Text("Tema Gelap (UI)", fontSize = 13.sp)
                         Switch(checked = darkMode, onCheckedChange = onToggleDarkMode)
                     }
                     Row(
@@ -283,6 +346,7 @@ fun HuDashboardScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(onClick = {
+                        onSaveCartoApiKey(keyDraft)
                         showSettings = false
                         onSwitchMode()
                     }, modifier = Modifier.fillMaxWidth()) {
@@ -291,7 +355,10 @@ fun HuDashboardScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSettings = false }) { Text("Tutup") }
+                TextButton(onClick = {
+                    onSaveCartoApiKey(keyDraft)
+                    showSettings = false
+                }) { Text("Simpan & Tutup") }
             }
         )
     }
