@@ -13,15 +13,27 @@ android {
         applicationId = "com.teguh.cardash"
         minSdk = 27
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -75,6 +87,6 @@ dependencies {
     implementation(libs.ktor.server.websockets)
     implementation(libs.okhttp)
 
-    implementation(libs.maplibre.android)
+    implementation(libs.osmdroid.android)
     implementation(libs.zxing.core)
 }

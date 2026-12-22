@@ -22,7 +22,6 @@ class AppPrefs(private val context: Context) {
         val APP_MODE = stringPreferencesKey("app_mode")
         val HU_IP = stringPreferencesKey("hu_ip")
         val DARK_MODE = booleanPreferencesKey("dark_mode")
-        val USE_RASTER_MAP = booleanPreferencesKey("use_raster_map")
         val MAP_STYLE = stringPreferencesKey("map_style") // voyager | dark | light
         val CARTO_API_KEY = stringPreferencesKey("carto_api_key")
         val NORTH_UP = booleanPreferencesKey("north_up")
@@ -43,10 +42,6 @@ class AppPrefs(private val context: Context) {
 
     val darkMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.DARK_MODE] ?: true
-    }
-
-    val useRasterMap: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.USE_RASTER_MAP] ?: true
     }
 
     val mapStyle: Flow<String> = context.dataStore.data.map { prefs ->
@@ -75,10 +70,6 @@ class AppPrefs(private val context: Context) {
 
     suspend fun setDarkMode(dark: Boolean) {
         context.dataStore.edit { it[Keys.DARK_MODE] = dark }
-    }
-
-    suspend fun setUseRasterMap(raster: Boolean) {
-        context.dataStore.edit { it[Keys.USE_RASTER_MAP] = raster }
     }
 
     suspend fun setMapStyle(style: String) {

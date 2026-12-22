@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
 import android.location.Location
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -43,26 +44,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.teguh.cardash.core.model.GpsPacket
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
-import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.layers.SymbolLayer
-import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.geojson.Feature
-import org.maplibre.geojson.Point
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
 import kotlin.math.abs
 
 @Composable
 fun MapPanel(
     gps: GpsPacket,
     darkMode: Boolean,
-    useRasterMap: Boolean,
     mapStyle: String, // "voyager" | "dark" | "light"
     cartoApiKey: String,
     northUp: Boolean,
@@ -70,141 +66,129 @@ fun MapPanel(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val mapView = remember { MapView(context) }
+    val cleanKey = cartoApiKey.trim()
 
-    var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    val mapView = remember {
+        MapView(context).apply {
+            setMultiTouchControls(true)
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            controller.setZoom(16.0)
+            controller.setCenter(GeoPoint(gps.lat, gps.lon))
+            setUseDataConnection(true)
+            isTilesScaledToDpi = true
+            setBackgroundColor(if (mapStyle == "dark") Color.parseColor("#0B0E14") else Color.parseColor("#E8EDF2"))
+        }
+    }
+
+    val carMarker = remember(mapView) {
+        Marker(mapView).apply {
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            icon = BitmapDrawable(context.resources, createNavigationArrowBitmap(92))
+            isFlat = true
+            infoWindow = null
+            position = GeoPoint(gps.lat, gps.lon)
+            rotation = gps.bearing
+            mapView.overlays.add(this)
+        }
+    }
+
     var followUser by remember { mutableStateOf(true) }
+    var isProgrammaticMove by remember { mutableStateOf(false) }
 
-    // Koordinat & bearing terakhir saat kamera digerakkan (anti-flicker saat mobil diam)
     var lastCamLat by remember { mutableStateOf(gps.lat) }
     var lastCamLon by remember { mutableStateOf(gps.lon) }
     var lastCamBearing by remember { mutableFloatStateOf(gps.bearing) }
 
-    val cleanKey = cartoApiKey.trim()
-    val styleKey = "${mapStyle}_${useRasterMap}_${cleanKey}"
-
     DisposableEffect(mapView) {
-        mapView.onStart()
         mapView.onResume()
+        val listener = object : MapListener {
+            override fun onScroll(event: ScrollEvent?): Boolean {
+                if (!isProgrammaticMove && (event?.x != 0 || event.y != 0)) {
+                    followUser = false
+                }
+                return false
+            }
+
+            override fun onZoom(event: ZoomEvent?): Boolean = false
+        }
+        mapView.addMapListener(listener)
         onDispose {
+            mapView.removeMapListener(listener)
             mapView.onPause()
-            mapView.onStop()
-            mapView.onDestroy()
+            mapView.onDetach()
         }
     }
 
-    // Load style hanya ketika tema, mode Raster/Vektor, atau API key berubah
-    LaunchedEffect(mapRef, styleKey) {
-        val map = mapRef ?: return@LaunchedEffect
+    // Update CARTO tile source when style or API key changes
+    LaunchedEffect(mapStyle, cleanKey) {
+        val rasterName = when (mapStyle) {
+            "dark" -> "dark_all"
+            "light" -> "light_all"
+            else -> "voyager"
+        }
         val keySuffix = if (cleanKey.isNotEmpty()) "?key=$cleanKey" else ""
-        val builder = if (useRasterMap) {
-            val rasterName = when (mapStyle) {
-                "dark" -> "dark_all"
-                "light" -> "light_all"
-                else -> "voyager"
+        val tileSource = object : OnlineTileSourceBase(
+            "CARTO_${rasterName}_${cleanKey.hashCode()}",
+            0, 19, 256, ".png",
+            arrayOf("https://basemaps.cartocdn.com/rastertiles/$rasterName/")
+        ) {
+            override fun getTileURLString(pMapTileIndex: Long): String {
+                val z = MapTileIndex.getZoom(pMapTileIndex)
+                val x = MapTileIndex.getX(pMapTileIndex)
+                val y = MapTileIndex.getY(pMapTileIndex)
+                return "$baseUrl$z/$x/$y.png$keySuffix"
             }
-            val bgHex = if (mapStyle == "dark") "#0b0e14" else "#e8edf2"
-            Style.Builder().fromJson(buildCartoRasterStyleJson(rasterName, bgHex, keySuffix))
-        } else {
-            val vectorName = when (mapStyle) {
-                "dark" -> "dark-matter-gl-style"
-                "light" -> "positron-gl-style"
-                else -> "voyager-gl-style"
-            }
-            val url = "https://basemaps.cartocdn.com/gl/$vectorName/style.json$keySuffix"
-            Style.Builder().fromUri(url)
         }
-        map.setStyle(builder) { style ->
-            ensureCarArrowMarker(style, gps.lat, gps.lon, gps.bearing)
-        }
+        mapView.setBackgroundColor(if (mapStyle == "dark") Color.parseColor("#0B0E14") else Color.parseColor("#E8EDF2"))
+        mapView.setTileSource(tileSource)
+        mapView.invalidate()
     }
 
-    // Re-center otomatis saat northUp diubah selama sedang mode followUser
+    // Re-center / orient when North-Up changes
     LaunchedEffect(northUp) {
-        val map = mapRef ?: return@LaunchedEffect
+        isProgrammaticMove = true
+        mapView.mapOrientation = if (northUp) 0f else -gps.bearing
         if (followUser) {
-            val targetBearing = if (northUp) 0.0 else gps.bearing.toDouble()
-            val targetTilt = if (northUp) 0.0 else 35.0
-            val pos = CameraPosition.Builder()
-                .target(LatLng(gps.lat, gps.lon))
-                .zoom(16.0)
-                .tilt(targetTilt)
-                .bearing(targetBearing)
-                .build()
-            map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 400)
+            mapView.controller.animateTo(GeoPoint(gps.lat, gps.lon))
             lastCamBearing = gps.bearing
         }
+        mapView.postDelayed({ isProgrammaticMove = false }, 500)
+        mapView.invalidate()
     }
 
-    // Update posisi panah mobil setiap GPS masuk, namun gerakkan kamera HANYA jika:
-    // 1. Sedang mode followUser (tidak sedang digeser manual), AND
-    // 2. Berpindah > 5 meter atau bearing berubah > 8 derajat (saat heading-up)
-    LaunchedEffect(mapRef, gps.lat, gps.lon, gps.bearing, followUser, northUp) {
-        val map = mapRef ?: return@LaunchedEffect
-        map.getStyle { style ->
-            val src = style.getSourceAs<GeoJsonSource>("car-source")
-            if (src != null) {
-                src.setGeoJson(buildCarFeature(gps.lat, gps.lon, gps.bearing))
-            } else {
-                ensureCarArrowMarker(style, gps.lat, gps.lon, gps.bearing)
+    // Update arrow position every GPS tick; move camera only if moved > 5m or bearing > 8 deg
+    LaunchedEffect(gps.lat, gps.lon, gps.bearing, followUser, northUp) {
+        val newPoint = GeoPoint(gps.lat, gps.lon)
+        carMarker.position = newPoint
+        carMarker.rotation = if (northUp) -gps.bearing else 0f
+
+        if (followUser) {
+            val dist = FloatArray(1)
+            Location.distanceBetween(lastCamLat, lastCamLon, gps.lat, gps.lon, dist)
+            val movedMeters = dist[0]
+            val bearingDiff = angleDiff(lastCamBearing, gps.bearing)
+
+            if (movedMeters > 5.0f || (!northUp && bearingDiff > 8.0f)) {
+                lastCamLat = gps.lat
+                lastCamLon = gps.lon
+                lastCamBearing = gps.bearing
+                isProgrammaticMove = true
+                if (!northUp) {
+                    mapView.mapOrientation = -gps.bearing
+                }
+                mapView.controller.animateTo(newPoint)
+                mapView.postDelayed({ isProgrammaticMove = false }, 500)
             }
         }
-
-        if (!followUser) return@LaunchedEffect
-
-        val distResults = FloatArray(1)
-        Location.distanceBetween(lastCamLat, lastCamLon, gps.lat, gps.lon, distResults)
-        val movedMeters = distResults[0]
-        val bearingDiff = angleDiff(lastCamBearing, gps.bearing)
-
-        val shouldMoveCamera = movedMeters > 5.0f || (!northUp && bearingDiff > 8.0f)
-        if (shouldMoveCamera) {
-            lastCamLat = gps.lat
-            lastCamLon = gps.lon
-            lastCamBearing = gps.bearing
-            val targetBearing = if (northUp) 0.0 else gps.bearing.toDouble()
-            val targetTilt = if (northUp) 0.0 else 35.0
-            val pos = CameraPosition.Builder()
-                .target(LatLng(gps.lat, gps.lon))
-                .zoom(map.cameraPosition.zoom.coerceAtLeast(15.5))
-                .tilt(targetTilt)
-                .bearing(targetBearing)
-                .build()
-            map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 500)
-        }
+        mapView.invalidate()
     }
 
     Box(modifier = modifier) {
         AndroidView(
-            factory = {
-                mapView.apply {
-                    getMapAsync { map ->
-                        mapRef = map
-                        map.uiSettings.isCompassEnabled = false
-                        map.uiSettings.isAttributionEnabled = false
-                        map.uiSettings.isLogoEnabled = false
-
-                        // Deteksi geser/zoom manual oleh pengguna seperti di Google Maps
-                        map.addOnCameraMoveStartedListener { reason ->
-                            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
-                                followUser = false
-                            }
-                        }
-
-                        val initial = CameraPosition.Builder()
-                            .target(LatLng(gps.lat, gps.lon))
-                            .zoom(16.0)
-                            .tilt(if (northUp) 0.0 else 35.0)
-                            .bearing(if (northUp) 0.0 else gps.bearing.toDouble())
-                            .build()
-                        map.moveCamera(CameraUpdateFactory.newCameraPosition(initial))
-                    }
-                }
-            },
+            factory = { mapView },
             modifier = Modifier.fillMaxSize()
         )
 
-        // Tombol kontrol peta (kanan bawah area peta)
         val btnBg = if (darkMode) androidx.compose.ui.graphics.Color(0xD911161D) else androidx.compose.ui.graphics.Color(0xEBFFFFFF)
         val btnFg = if (darkMode) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF0F172A)
         val borderCol = if (darkMode) androidx.compose.ui.graphics.Color(0x33FFFFFF) else androidx.compose.ui.graphics.Color(0x22000000)
@@ -216,7 +200,6 @@ fun MapPanel(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Tombol toggle cepat North-Up / Heading-Up
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
@@ -241,7 +224,6 @@ fun MapPanel(
                 )
             }
 
-            // Tombol Re-center (muncul HANYA jika peta digerakkan secara manual)
             AnimatedVisibility(
                 visible = !followUser,
                 enter = fadeIn(),
@@ -256,15 +238,10 @@ fun MapPanel(
                             lastCamLat = gps.lat
                             lastCamLon = gps.lon
                             lastCamBearing = gps.bearing
-                            mapRef?.let { map ->
-                                val pos = CameraPosition.Builder()
-                                    .target(LatLng(gps.lat, gps.lon))
-                                    .zoom(16.0)
-                                    .tilt(if (northUp) 0.0 else 35.0)
-                                    .bearing(if (northUp) 0.0 else gps.bearing.toDouble())
-                                    .build()
-                                map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 500)
-                            }
+                            isProgrammaticMove = true
+                            mapView.mapOrientation = if (northUp) 0f else -gps.bearing
+                            mapView.controller.animateTo(GeoPoint(gps.lat, gps.lon))
+                            mapView.postDelayed({ isProgrammaticMove = false }, 500)
                         }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -293,79 +270,18 @@ private fun angleDiff(a: Float, b: Float): Float {
     return if (diff > 180f) 360f - diff else diff
 }
 
-private fun buildCartoRasterStyleJson(rasterName: String, bgHex: String, keySuffix: String): String {
-    return """
-        {
-          "version": 8,
-          "sources": {
-            "carto-raster": {
-              "type": "raster",
-              "tiles": [
-                "https://basemaps.cartocdn.com/rastertiles/$rasterName/{z}/{x}/{y}.png$keySuffix"
-              ],
-              "tileSize": 256,
-              "maxzoom": 19
-            }
-          },
-          "layers": [
-            {
-              "id": "bg",
-              "type": "background",
-              "paint": { "background-color": "$bgHex" }
-            },
-            {
-              "id": "carto-raster-layer",
-              "type": "raster",
-              "source": "carto-raster",
-              "minzoom": 0,
-              "maxzoom": 20
-            }
-          ]
-        }
-    """.trimIndent()
-}
-
-private fun buildCarFeature(lat: Double, lon: Double, bearing: Float): Feature {
-    val feature = Feature.fromGeometry(Point.fromLngLat(lon, lat))
-    feature.addNumberProperty("bearing", bearing)
-    return feature
-}
-
-private fun ensureCarArrowMarker(style: Style, lat: Double, lon: Double, bearing: Float) {
-    if (style.getImage("car-arrow") == null) {
-        style.addImage("car-arrow", createNavigationArrowBitmap(96))
-    }
-    if (style.getSource("car-source") == null) {
-        style.addSource(GeoJsonSource("car-source", buildCarFeature(lat, lon, bearing)))
-    }
-    if (style.getLayer("car-arrow-layer") == null) {
-        style.addLayer(
-            SymbolLayer("car-arrow-layer", "car-source").withProperties(
-                PropertyFactory.iconImage("car-arrow"),
-                PropertyFactory.iconSize(0.75f),
-                PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true),
-                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                PropertyFactory.iconRotate(Expression.get("bearing"))
-            )
-        )
-    }
-}
-
 private fun createNavigationArrowBitmap(size: Int): Bitmap {
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     val cx = size / 2f
     val cy = size / 2f
 
-    // Subtle translucent halo circle
     val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(65, 56, 189, 248)
         style = Paint.Style.FILL
     }
     canvas.drawCircle(cx, cy, size * 0.44f, haloPaint)
 
-    // Navigation arrow pointing UP (0 deg = North)
     val path = Path().apply {
         moveTo(cx, size * 0.14f)
         lineTo(size * 0.78f, size * 0.80f)

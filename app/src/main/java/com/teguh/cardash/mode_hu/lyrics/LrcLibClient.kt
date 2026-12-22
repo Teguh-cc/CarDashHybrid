@@ -46,7 +46,7 @@ class LrcLibClient {
         return try {
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "CarDashHybrid/1.3 (https://github.com/teguh)")
+                .header("User-Agent", "CarDashHybrid/1.4 (https://github.com/teguh)")
                 .build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return null
@@ -65,7 +65,7 @@ class LrcLibClient {
             val url = "https://lrclib.net/api/search?q=$encodedQuery"
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "CarDashHybrid/1.3 (https://github.com/teguh)")
+                .header("User-Agent", "CarDashHybrid/1.4 (https://github.com/teguh)")
                 .build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return emptyList()
