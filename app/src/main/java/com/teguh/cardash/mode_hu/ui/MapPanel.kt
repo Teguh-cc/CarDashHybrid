@@ -1,5 +1,6 @@
 package com.teguh.cardash.mode_hu.ui
 
+import android.webkit.WebResourceRequest
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.webkit.GeolocationPermissions
@@ -56,7 +57,35 @@ fun MapPanel(
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             settings.userAgentString = settings.userAgentString.replace("; wv", "")
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+    override fun shouldOverrideUrlLoading(
+        view: WebView?,
+        request: WebResourceRequest?
+    ): Boolean {
+        val url = request?.url?.toString().orEmpty()
+        return handleRedirect(view, url)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+        return handleRedirect(view, url.orEmpty())
+    }
+
+    private fun handleRedirect(view: WebView?, url: String): Boolean {
+        if (url.startsWith("intent://")) {
+            val fallback = url
+                .substringAfter("S.browser_fallback_url=", "")
+                .substringBefore(";")
+                .takeIf { it.isNotBlank() }
+                ?.let { Uri.decode(it) }
+            if (!fallback.isNullOrBlank()) {
+                view?.loadUrl(fallback)
+            }
+            return true // Cegah error ERR_UNKNOWN_URL_SCHEME
+        }
+        return false
+    }
+}
             webChromeClient = object : WebChromeClient() {
                 override fun onGeolocationPermissionsShowPrompt(
                     origin: String?,
