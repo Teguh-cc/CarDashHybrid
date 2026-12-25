@@ -15,6 +15,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.teguh.cardash.core.model.GpsPacket
 import com.teguh.cardash.core.model.LyricOffsetPacket
+import com.teguh.cardash.core.model.MapFramePacket
 import com.teguh.cardash.core.model.MediaCmdPacket
 import com.teguh.cardash.core.model.PacketHeader
 import com.teguh.cardash.core.util.SpeedFilter
@@ -32,12 +33,14 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class PhoneBridgeService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val speedFilter = SpeedFilter()
+    private val isRenderingMap = AtomicBoolean(false)
     private val client = OkHttpClient.Builder()
         .pingInterval(15, TimeUnit.SECONDS)
         .build()
@@ -46,8 +49,20 @@ class PhoneBridgeService : Service() {
     private var targetIp: String = "172.23.36.10"
     private var locationManager: LocationManager? = null
     private var mediaObserver: MediaObserver? = null
+    private var lastGpsFixMs: Long = 0L
 
     private val locationListener = LocationListener { loc: Location ->
+        val now = System.currentTimeMillis()
+        // Ignore stale/inaccurate network fix if we received a fresh GPS fix recently
+        if (loc.provider == LocationManager.NETWORK_PROVIDER &&
+            (now - lastGpsFixMs) < 5000L && loc.accuracy > 35f
+        ) {
+            return@LocationListener
+        }
+        if (loc.provider == LocationManager.GPS_PROVIDER) {
+            lastGpsFixMs = now
+        }
+
         val packet = GpsPacket(
             lat = loc.latitude,
             lon = loc.longitude,
@@ -55,11 +70,13 @@ class PhoneBridgeService : Service() {
             speedKmh = speedFilter.filter(loc.speed),
             accM = loc.accuracy
         )
+        BridgeBus.updateLocation(loc.latitude, loc.longitude, loc.bearing)
         sendJson(json.encodeToString(packet))
     }
 
     override fun onCreate() {
         super.onCreate()
+        NavMapRenderer.init(this)
         createNotificationChannel()
         startForeground(1001, buildNotification("Menunggu koneksi ke Head Unit..."))
 
@@ -81,6 +98,20 @@ class PhoneBridgeService : Service() {
                 sendJson(json.encodeToString(LyricOffsetPacket(offsetMs = offset)))
             }
         }
+        scope.launch {
+            BridgeBus.mapRenderTrigger.collect {
+                renderAndSendMapFrame()
+            }
+        }
+        // Periodic map frame refresh every 2 seconds while connected
+        scope.launch {
+            while (true) {
+                delay(2000L)
+                if (BridgeBus.connected.value) {
+                    renderAndSendMapFrame()
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -97,17 +128,62 @@ class PhoneBridgeService : Service() {
         return START_STICKY
     }
 
+    private fun renderAndSendMapFrame() {
+        if (!BridgeBus.connected.value) return
+        if (!isRenderingMap.compareAndSet(false, true)) return
+        try {
+            val route = BridgeBus.activeRoute.value
+            val b64 = NavMapRenderer.renderMapBase64(
+                lat = BridgeBus.lastLat.value,
+                lon = BridgeBus.lastLon.value,
+                headingDeg = BridgeBus.lastBearing.value,
+                route = route?.points,
+                zoom = BridgeBus.mapZoom.value,
+                darkMode = BridgeBus.mapDarkMode.value
+            )
+            if (!b64.isNullOrBlank()) {
+                val frame = MapFramePacket(
+                    pngB64 = b64,
+                    zoom = BridgeBus.mapZoom.value,
+                    activeRoute = route != null,
+                    destName = BridgeBus.destName.value,
+                    routeInfo = route?.summaryText().orEmpty()
+                )
+                sendJson(json.encodeToString(frame))
+            }
+        } finally {
+            isRenderingMap.set(false)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun startGpsUpdates() {
         try {
             if (locationManager == null) {
                 locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                locationManager?.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    900L,
-                    0f,
-                    locationListener
-                )
+                if (locationManager?.allProviders?.contains(LocationManager.GPS_PROVIDER) == true) {
+                    locationManager?.requestLocationUpdates(
+                        LocationManager.GPS_PROVIDER,
+                        900L,
+                        0f,
+                        locationListener
+                    )
+                }
+                if (locationManager?.allProviders?.contains(LocationManager.NETWORK_PROVIDER) == true) {
+                    locationManager?.requestLocationUpdates(
+                        LocationManager.NETWORK_PROVIDER,
+                        2500L,
+                        5f,
+                        locationListener
+                    )
+                }
+                // Seed initial position immediately from last known location
+                val lastGps = locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                val lastNet = locationManager?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                val best = lastGps ?: lastNet
+                if (best != null) {
+                    BridgeBus.updateLocation(best.latitude, best.longitude, best.bearing)
+                }
             }
         } catch (_: SecurityException) {
             BridgeBus.setConnectionState(false, "Izin lokasi belum diberikan")
@@ -126,6 +202,7 @@ class PhoneBridgeService : Service() {
                 updateNotification("Terhubung ke Head Unit ($targetIp)")
                 sendJson(json.encodeToString(LyricOffsetPacket(offsetMs = BridgeBus.lyricOffsetMs.value)))
                 mediaObserver?.emitCurrent()
+                scope.launch { renderAndSendMapFrame() }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {

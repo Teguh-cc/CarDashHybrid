@@ -63,6 +63,17 @@ data class DestPacket(
 )
 
 @Serializable
+data class MapFramePacket(
+    val type: String = "map_frame",
+    @SerialName("png_b64") val pngB64: String = "",
+    val zoom: Int = 16,
+    @SerialName("active_route") val activeRoute: Boolean = false,
+    @SerialName("dest_name") val destName: String = "",
+    @SerialName("route_info") val routeInfo: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class PacketHeader(
     val type: String
 )

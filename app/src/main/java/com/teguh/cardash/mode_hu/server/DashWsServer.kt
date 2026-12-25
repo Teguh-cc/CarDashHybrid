@@ -3,6 +3,7 @@ package com.teguh.cardash.mode_hu.server
 import com.teguh.cardash.core.model.DestPacket
 import com.teguh.cardash.core.model.GpsPacket
 import com.teguh.cardash.core.model.LyricOffsetPacket
+import com.teguh.cardash.core.model.MapFramePacket
 import com.teguh.cardash.core.model.MediaCmdPacket
 import com.teguh.cardash.core.model.MediaPacket
 import com.teguh.cardash.core.model.NavPacket
@@ -45,6 +46,9 @@ class DashWsServer(private val port: Int = 8765) {
 
     private val _dest = MutableStateFlow<DestPacket?>(null)
     val dest = _dest.asStateFlow()
+
+    private val _mapFrame = MutableStateFlow<MapFramePacket?>(null)
+    val mapFrame = _mapFrame.asStateFlow()
 
     private val _media = MutableStateFlow(MediaPacket())
     val media = _media.asStateFlow()
@@ -120,6 +124,7 @@ class DashWsServer(private val port: Int = 8765) {
                 "gps" -> _gps.value = json.decodeFromString<GpsPacket>(raw)
                 "nav" -> _nav.value = json.decodeFromString<NavPacket>(raw)
                 "dest" -> _dest.value = json.decodeFromString<DestPacket>(raw)
+                "map_frame" -> _mapFrame.value = json.decodeFromString<MapFramePacket>(raw)
                 "media" -> _media.value = json.decodeFromString<MediaPacket>(raw)
                 "wa_notif" -> _waNotif.value = json.decodeFromString<WaNotifPacket>(raw)
                 "lyric_offset" -> _lyricOffsetMs.value = json.decodeFromString<LyricOffsetPacket>(raw).offsetMs

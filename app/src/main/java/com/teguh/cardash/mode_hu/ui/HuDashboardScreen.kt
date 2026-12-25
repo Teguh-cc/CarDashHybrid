@@ -112,7 +112,7 @@ fun HuDashboardScreen(
 
     val gps by server.gps.collectAsState()
     val nav by server.nav.collectAsState()
-    val dest by server.dest.collectAsState()
+    val mapFrame by server.mapFrame.collectAsState()
     val media by server.media.collectAsState()
     val waNotif by server.waNotif.collectAsState()
     val lyricOffsetMs by server.lyricOffsetMs.collectAsState()
@@ -149,8 +149,7 @@ fun HuDashboardScreen(
                         .clip(RoundedCornerShape(18.dp))
                 ) {
                     MapPanel(
-                        gps = gps,
-                        dest = dest,
+                        mapFrame = mapFrame,
                         darkMode = darkMode,
                         modifier = Modifier.fillMaxSize()
                     )

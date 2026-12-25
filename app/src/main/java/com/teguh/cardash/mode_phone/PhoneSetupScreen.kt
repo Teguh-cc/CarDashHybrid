@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,15 +31,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.teguh.cardash.core.model.DestPacket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PhoneSetupScreen(
@@ -46,15 +53,52 @@ fun PhoneSetupScreen(
     onSwitchMode: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var ip by remember(initialIp) { mutableStateOf(initialIp) }
-    var destQuery by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
+    var suggestions by remember { mutableStateOf<List<PlaceSuggestion>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var isRouting by remember { mutableStateOf(false) }
+    var homePlace by remember { mutableStateOf(SavedPlacesManager.getHome(context)) }
+    var workPlace by remember { mutableStateOf(SavedPlacesManager.getWork(context)) }
+
     val connected by BridgeBus.connected.collectAsState()
     val statusText by BridgeBus.statusText.collectAsState()
     val lyricOffsetMs by BridgeBus.lyricOffsetMs.collectAsState()
+    val activeRoute by BridgeBus.activeRoute.collectAsState()
+    val destName by BridgeBus.destName.collectAsState()
+    val mapZoom by BridgeBus.mapZoom.collectAsState()
+    val mapDarkMode by BridgeBus.mapDarkMode.collectAsState()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
+
+    fun startRouteTo(name: String, destLat: Double, destLon: Double) {
+        isRouting = true
+        suggestions = emptyList()
+        scope.launch {
+            val route = withContext(Dispatchers.IO) {
+                OsmRouter.fetchCarRoute(
+                    startLat = BridgeBus.lastLat.value,
+                    startLon = BridgeBus.lastLon.value,
+                    endLat = destLat,
+                    endLon = destLon
+                )
+            }
+            isRouting = false
+            if (route != null) {
+                BridgeBus.setActiveRoute(name, route)
+                Toast.makeText(
+                    context,
+                    "Rute ke $name (${route.summaryText()}) siap!",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(context, "Gagal menghitung rute ke $name", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -120,39 +164,196 @@ fun PhoneSetupScreen(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = "Kirim Tujuan ke Head Unit",
+            text = "Peta & Rute Mobil (Gratis, Tanpa WebView)",
             color = Color.White,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold
         )
 
-        OutlinedTextField(
-            value = destQuery,
-            onValueChange = { destQuery = it },
-            label = { Text("Cari lokasi / tujuan (atau Share dari Maps)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Button(
-            onClick = {
-                val clean = destQuery.trim()
-                if (clean.isNotEmpty()) {
-                    val isUrl = clean.startsWith("http://") || clean.startsWith("https://")
-                    BridgeBus.emitDest(
-                        DestPacket(
-                            query = if (isUrl) "" else clean,
-                            url = if (isUrl) clean else ""
-                        )
+        // Active route banner
+        if (activeRoute != null && destName.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF0F293A))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(destName, color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        "${activeRoute!!.summaryText()} (${activeRoute!!.engineUsed})",
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp
                     )
-                    Toast.makeText(context, "Tujuan dikirim ke Head Unit", Toast.LENGTH_SHORT).show()
                 }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-            shape = RoundedCornerShape(10.dp)
+                OutlinedButton(
+                    onClick = { BridgeBus.clearRoute() },
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("Batal", fontSize = 12.sp)
+                }
+            }
+        }
+
+        // 1-tap Rumah / Kantor shortcuts
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = {
+                    val p = homePlace
+                    if (p != null) {
+                        startRouteTo(p.name, p.lat, p.lon)
+                    } else {
+                        val save = SavedPlace("Rumah", "Lokasi tersimpan", BridgeBus.lastLat.value, BridgeBus.lastLon.value)
+                        SavedPlacesManager.setHome(context, save)
+                        homePlace = save
+                        Toast.makeText(context, "Lokasi saat ini disimpan sebagai Rumah", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(if (homePlace != null) "Rumah" else "Set Rumah", fontSize = 12.sp, maxLines = 1)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val p = workPlace
+                    if (p != null) {
+                        startRouteTo(p.name, p.lat, p.lon)
+                    } else {
+                        val save = SavedPlace("Kantor", "Lokasi tersimpan", BridgeBus.lastLat.value, BridgeBus.lastLon.value)
+                        SavedPlacesManager.setWork(context, save)
+                        workPlace = save
+                        Toast.makeText(context, "Lokasi saat ini disimpan sebagai Kantor", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(if (workPlace != null) "Kantor" else "Set Kantor", fontSize = 12.sp, maxLines = 1)
+            }
+        }
+
+        // Search input + button
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Kirim ke Google Maps Head Unit")
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Cari alamat / tujuan...") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = {
+                    val q = searchQuery.trim()
+                    if (q.length >= 2) {
+                        isSearching = true
+                        scope.launch {
+                            val list = withContext(Dispatchers.IO) {
+                                OsmRouter.searchSuggestions(
+                                    query = q,
+                                    biasLat = BridgeBus.lastLat.value,
+                                    biasLon = BridgeBus.lastLon.value
+                                )
+                            }
+                            isSearching = false
+                            suggestions = list
+                            if (list.isEmpty()) {
+                                Toast.makeText(context, "Lokasi tidak ditemukan", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                if (isSearching || isRouting) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.height(18.dp)
+                    )
+                } else {
+                    Text("Cari")
+                }
+            }
+        }
+
+        // Autocomplete results
+        if (suggestions.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF161B22)),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                suggestions.forEach { item ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                searchQuery = item.name
+                                startRouteTo(item.name, item.lat, item.lon)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                item.name,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            item.distanceMeters?.let { d ->
+                                val distTxt = if (d >= 1000) String.format("%.1f km", d / 1000.0) else "${d.toInt()} m"
+                                Text(distTxt, color = Color(0xFF38BDF8), fontSize = 12.sp)
+                            }
+                        }
+                        if (item.subtitle.isNotBlank()) {
+                            Text(item.subtitle, color = Color(0xFF94A3B8), fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Map zoom & theme controls
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { BridgeBus.setMapZoom(mapZoom - 1) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Zoom -", fontSize = 12.sp)
+            }
+            OutlinedButton(
+                onClick = { BridgeBus.setMapZoom(mapZoom + 1) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Zoom + ($mapZoom)", fontSize = 12.sp, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { BridgeBus.toggleMapDarkMode() },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(if (mapDarkMode) "Gelap" else "Terang", fontSize = 12.sp)
+            }
         }
 
         Spacer(modifier = Modifier.height(4.dp))
