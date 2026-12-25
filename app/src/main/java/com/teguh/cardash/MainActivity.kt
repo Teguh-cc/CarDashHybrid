@@ -107,8 +107,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hideSystemBars()
-        handleShareIntent(intent) {
+    private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.systemBarsBehavior =
