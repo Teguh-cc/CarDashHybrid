@@ -146,6 +146,6 @@ fun MapPanel(
 }
 
 private fun extractUrl(raw: String): String {
-    val regex = Regex("https?://\S+")
+    val regex = Regex("https?://\\S+")
     return regex.find(raw)?.value ?: raw.trim()
 }
