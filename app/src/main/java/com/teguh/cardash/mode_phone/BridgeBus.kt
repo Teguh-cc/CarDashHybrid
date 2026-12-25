@@ -1,5 +1,6 @@
 package com.teguh.cardash.mode_phone
 
+import com.teguh.cardash.core.model.DestPacket
 import com.teguh.cardash.core.model.NavPacket
 import com.teguh.cardash.core.model.WaNotifPacket
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -13,6 +14,9 @@ object BridgeBus {
 
     private val _navEvents = MutableSharedFlow<NavPacket>(extraBufferCapacity = 4)
     val navEvents = _navEvents.asSharedFlow()
+
+    private val _destEvents = MutableSharedFlow<DestPacket>(replay = 1, extraBufferCapacity = 4)
+    val destEvents = _destEvents.asSharedFlow()
 
     private val _lyricOffsetMs = MutableStateFlow(0L)
     val lyricOffsetMs = _lyricOffsetMs.asStateFlow()
@@ -29,6 +33,10 @@ object BridgeBus {
 
     fun emitNav(packet: NavPacket) {
         _navEvents.tryEmit(packet)
+    }
+
+    fun emitDest(packet: DestPacket) {
+        _destEvents.tryEmit(packet)
     }
 
     fun setLyricOffset(offsetMs: Long) {

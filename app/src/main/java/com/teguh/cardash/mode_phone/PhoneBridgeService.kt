@@ -74,6 +74,9 @@ class PhoneBridgeService : Service() {
             BridgeBus.navEvents.collect { sendJson(json.encodeToString(it)) }
         }
         scope.launch {
+            BridgeBus.destEvents.collect { sendJson(json.encodeToString(it)) }
+        }
+        scope.launch {
             BridgeBus.lyricOffsetMs.collect { offset ->
                 sendJson(json.encodeToString(LyricOffsetPacket(offsetMs = offset)))
             }

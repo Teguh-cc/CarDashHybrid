@@ -134,7 +134,7 @@ fun MusicPanel(
                     Text(
                         text = prevLine,
                         color = Color(0x88E2E8F0),
-                        fontSize = 14.sp,
+                        fontSize = 16.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -144,10 +144,10 @@ fun MusicPanel(
                 Text(
                     text = activeLine,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 25.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (nextLine.isNotBlank()) {
@@ -155,7 +155,7 @@ fun MusicPanel(
                     Text(
                         text = nextLine,
                         color = Color(0x88E2E8F0),
-                        fontSize = 14.sp,
+                        fontSize = 16.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

@@ -1,5 +1,6 @@
 package com.teguh.cardash.mode_hu.server
 
+import com.teguh.cardash.core.model.DestPacket
 import com.teguh.cardash.core.model.GpsPacket
 import com.teguh.cardash.core.model.LyricOffsetPacket
 import com.teguh.cardash.core.model.MediaCmdPacket
@@ -19,7 +20,9 @@ import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -32,12 +35,16 @@ class DashWsServer(private val port: Int = 8765) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions = CopyOnWriteArraySet<WebSocketSession>()
     private var engine: ApplicationEngine? = null
+    private var disconnectJob: Job? = null
 
     private val _gps = MutableStateFlow(GpsPacket(lat = -6.4025, lon = 106.7942, bearing = 0f, speedKmh = 0))
     val gps = _gps.asStateFlow()
 
     private val _nav = MutableStateFlow(NavPacket(active = false))
     val nav = _nav.asStateFlow()
+
+    private val _dest = MutableStateFlow<DestPacket?>(null)
+    val dest = _dest.asStateFlow()
 
     private val _media = MutableStateFlow(MediaPacket())
     val media = _media.asStateFlow()
@@ -58,7 +65,8 @@ class DashWsServer(private val port: Int = 8765) {
             routing {
                 webSocket("/ws") {
                     sessions.add(this)
-                    _clientConnected.value = sessions.isNotEmpty()
+                    disconnectJob?.cancel()
+                    _clientConnected.value = true
                     try {
                         for (frame in incoming) {
                             if (frame is Frame.Text) {
@@ -67,7 +75,15 @@ class DashWsServer(private val port: Int = 8765) {
                         }
                     } finally {
                         sessions.remove(this)
-                        _clientConnected.value = sessions.isNotEmpty()
+                        if (sessions.isEmpty()) {
+                            disconnectJob?.cancel()
+                            disconnectJob = scope.launch {
+                                delay(3500L)
+                                if (sessions.isEmpty()) {
+                                    _clientConnected.value = false
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -75,6 +91,7 @@ class DashWsServer(private val port: Int = 8765) {
     }
 
     fun stop() {
+        disconnectJob?.cancel()
         engine?.stop(500, 1000)
         engine = null
         sessions.clear()
@@ -102,6 +119,7 @@ class DashWsServer(private val port: Int = 8765) {
             when (json.decodeFromString<PacketHeader>(raw).type) {
                 "gps" -> _gps.value = json.decodeFromString<GpsPacket>(raw)
                 "nav" -> _nav.value = json.decodeFromString<NavPacket>(raw)
+                "dest" -> _dest.value = json.decodeFromString<DestPacket>(raw)
                 "media" -> _media.value = json.decodeFromString<MediaPacket>(raw)
                 "wa_notif" -> _waNotif.value = json.decodeFromString<WaNotifPacket>(raw)
                 "lyric_offset" -> _lyricOffsetMs.value = json.decodeFromString<LyricOffsetPacket>(raw).offsetMs

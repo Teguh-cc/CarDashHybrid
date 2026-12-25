@@ -55,6 +55,14 @@ data class LyricOffsetPacket(
 )
 
 @Serializable
+data class DestPacket(
+    val type: String = "dest",
+    val query: String = "",
+    val url: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class PacketHeader(
     val type: String
 )

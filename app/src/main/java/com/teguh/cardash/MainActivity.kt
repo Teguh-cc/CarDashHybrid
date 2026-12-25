@@ -1,6 +1,9 @@
 package com.teguh.cardash
 
+import android.content.Intent
 import android.os.Bundle
+import com.teguh.cardash.core.model.DestPacket
+import com.teguh.cardash.mode_phone.BridgeBus
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -43,6 +46,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideSystemBars()
+        handleShareIntent(intent)
 
         setContent {
             val prefs = remember { AppPrefs(applicationContext) }
@@ -82,7 +86,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hideSystemBars() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            if (sharedText.isNotBlank()) {
+                val isUrl = sharedText.contains("http://") || sharedText.contains("https://")
+                BridgeBus.emitDest(
+                    DestPacket(
+                        query = if (isUrl) "" else sharedText,
+                        url = if (isUrl) sharedText else ""
+                    )
+                )
+            }
+        }
+    }
+
+    private fun hideSystemBars()
+        handleShareIntent(intent) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.systemBarsBehavior =

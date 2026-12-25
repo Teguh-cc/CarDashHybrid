@@ -3,6 +3,7 @@ package com.teguh.cardash.mode_phone
 import android.Manifest
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.teguh.cardash.core.model.DestPacket
 
 @Composable
 fun PhoneSetupScreen(
@@ -43,6 +47,7 @@ fun PhoneSetupScreen(
 ) {
     val context = LocalContext.current
     var ip by remember(initialIp) { mutableStateOf(initialIp) }
+    var destQuery by remember { mutableStateOf("") }
     val connected by BridgeBus.connected.collectAsState()
     val statusText by BridgeBus.statusText.collectAsState()
     val lyricOffsetMs by BridgeBus.lyricOffsetMs.collectAsState()
@@ -55,6 +60,7 @@ fun PhoneSetupScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0D1117))
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -113,6 +119,44 @@ fun PhoneSetupScreen(
 
         Spacer(modifier = Modifier.height(4.dp))
 
+        Text(
+            text = "Kirim Tujuan ke Head Unit",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        OutlinedTextField(
+            value = destQuery,
+            onValueChange = { destQuery = it },
+            label = { Text("Cari lokasi / tujuan (atau Share dari Maps)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = {
+                val clean = destQuery.trim()
+                if (clean.isNotEmpty()) {
+                    val isUrl = clean.startsWith("http://") || clean.startsWith("https://")
+                    BridgeBus.emitDest(
+                        DestPacket(
+                            query = if (isUrl) "" else clean,
+                            url = if (isUrl) clean else ""
+                        )
+                    )
+                    Toast.makeText(context, "Tujuan dikirim ke Head Unit", Toast.LENGTH_SHORT).show()
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text("Kirim ke Google Maps Head Unit")
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
         OutlinedButton(
             onClick = {
                 permissionLauncher.launch(
@@ -167,7 +211,7 @@ fun PhoneSetupScreen(
             }
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(12.dp))
 
         OutlinedButton(
             onClick = onSwitchMode,

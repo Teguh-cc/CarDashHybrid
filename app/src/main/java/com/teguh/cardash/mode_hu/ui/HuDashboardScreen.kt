@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -111,6 +112,7 @@ fun HuDashboardScreen(
 
     val gps by server.gps.collectAsState()
     val nav by server.nav.collectAsState()
+    val dest by server.dest.collectAsState()
     val media by server.media.collectAsState()
     val waNotif by server.waNotif.collectAsState()
     val lyricOffsetMs by server.lyricOffsetMs.collectAsState()
@@ -148,11 +150,8 @@ fun HuDashboardScreen(
                 ) {
                     MapPanel(
                         gps = gps,
+                        dest = dest,
                         darkMode = darkMode,
-                        mapStyle = mapStyle,
-                        cartoApiKey = cartoApiKey,
-                        northUp = northUp,
-                        onToggleNorthUp = onToggleNorthUp,
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -294,7 +293,10 @@ fun HuDashboardScreen(
                     text = if (connected) "HP OK" else "Standby",
                     color = if (connected) Color(0xFF4ADE80) else Color(0xFFFBBF24),
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(72.dp)
                 )
             }
         }
