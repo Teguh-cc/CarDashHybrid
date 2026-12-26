@@ -175,14 +175,14 @@ object NavMapRenderer {
                 }
 
                 val casingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                     color = if (isDark) Color.parseColor("#003B5C") else Color.parseColor("#0B2545")
                     strokeWidth = 12f
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
                 }
                 val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                     color = if (isDark) Color.parseColor("#00E5FF") else Color.parseColor("#1A73E8")
                     strokeWidth = 7f
                     strokeCap = Paint.Cap.ROUND
@@ -196,15 +196,15 @@ object NavMapRenderer {
 
             // Compact location arrow (~45% smaller so it fits road widths cleanly)
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
+                this.style = Paint.Style.FILL
                 color = if (isDark) Color.parseColor("#4D00E5FF") else Color.parseColor("#3D1A73E8")
             }
             val markerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
+                this.style = Paint.Style.FILL
                 color = Color.parseColor("#00E676")
             }
             val markerStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
+                this.style = Paint.Style.STROKE
                 color = Color.WHITE
                 strokeWidth = 2f
                 strokeJoin = Paint.Join.ROUND
