@@ -57,6 +57,15 @@ object BridgeBus {
     private val _mapStyle = MutableStateFlow("dark_matter") // dark_matter | voyager | osm
     val mapStyle = _mapStyle.asStateFlow()
 
+    private val _cartoApiKey = MutableStateFlow("")
+    val cartoApiKey = _cartoApiKey.asStateFlow()
+
+    private val _panDxPx = MutableStateFlow(0f)
+    val panDxPx = _panDxPx.asStateFlow()
+
+    private val _panDyPx = MutableStateFlow(0f)
+    val panDyPx = _panDyPx.asStateFlow()
+
     fun emitWa(packet: WaNotifPacket) {
         _waEvents.tryEmit(packet)
     }
@@ -114,6 +123,25 @@ object BridgeBus {
             else -> "dark_matter"
         }
         _mapRenderTrigger.tryEmit(Unit)
+    }
+
+    fun setCartoApiKey(key: String) {
+        _cartoApiKey.value = key.trim()
+        _mapRenderTrigger.tryEmit(Unit)
+    }
+
+    fun addPanOffset(dx: Float, dy: Float) {
+        _panDxPx.value = (_panDxPx.value + dx).coerceIn(-600f, 600f)
+        _panDyPx.value = (_panDyPx.value + dy).coerceIn(-600f, 600f)
+        _mapRenderTrigger.tryEmit(Unit)
+    }
+
+    fun resetPanOffset() {
+        if (_panDxPx.value != 0f || _panDyPx.value != 0f) {
+            _panDxPx.value = 0f
+            _panDyPx.value = 0f
+            _mapRenderTrigger.tryEmit(Unit)
+        }
     }
 
     fun computeEffectiveZoom(): Int {

@@ -17,6 +17,7 @@ import com.teguh.cardash.core.model.GpsPacket
 import com.teguh.cardash.core.model.HuConfigPacket
 import com.teguh.cardash.core.model.LyricOffsetPacket
 import com.teguh.cardash.core.model.MapFramePacket
+import com.teguh.cardash.core.model.MapPanPacket
 import com.teguh.cardash.core.model.MediaCmdPacket
 import com.teguh.cardash.core.model.PacketHeader
 import com.teguh.cardash.core.util.SpeedFilter
@@ -51,6 +52,8 @@ class PhoneBridgeService : Service() {
     private var locationManager: LocationManager? = null
     private var mediaObserver: MediaObserver? = null
     private var lastGpsFixMs: Long = 0L
+    private var offRouteSinceMs: Long = 0L
+    private var lastRerouteMs: Long = 0L
 
     private val locationListener = LocationListener { loc: Location ->
         val now = System.currentTimeMillis()
@@ -73,6 +76,7 @@ class PhoneBridgeService : Service() {
         )
         BridgeBus.updateLocation(loc.latitude, loc.longitude, loc.bearing, speedKmh)
         sendJson(json.encodeToString(packet))
+        checkAutoReroute(loc.latitude, loc.longitude)
     }
 
     override fun onCreate() {
@@ -147,6 +151,36 @@ class PhoneBridgeService : Service() {
         return START_STICKY
     }
 
+
+    private fun checkAutoReroute(lat: Double, lon: Double) {
+        val route = BridgeBus.activeRoute.value ?: run {
+            offRouteSinceMs = 0L
+            return
+        }
+        val pts = route.points
+        if (pts.size < 2) return
+        val minDist = pts.minOfOrNull { OsmRouter.haversineMeters(lat, lon, it.lat, it.lon) } ?: return
+        val now = System.currentTimeMillis()
+        if (minDist > 75.0) {
+            if (offRouteSinceMs == 0L) {
+                offRouteSinceMs = now
+            } else if ((now - offRouteSinceMs) >= 6000L && (now - lastRerouteMs) >= 12000L) {
+                lastRerouteMs = now
+                offRouteSinceMs = 0L
+                val dest = pts.last()
+                val name = BridgeBus.destName.value
+                scope.launch {
+                    val newRoute = OsmRouter.fetchCarRoute(lat, lon, dest.lat, dest.lon)
+                    if (newRoute != null) {
+                        BridgeBus.setActiveRoute(name, newRoute)
+                    }
+                }
+            }
+        } else {
+            offRouteSinceMs = 0L
+        }
+    }
+
     private fun renderAndSendMapFrame() {
         if (!BridgeBus.connected.value) return
         if (!isRenderingMap.compareAndSet(false, true)) return
@@ -159,7 +193,10 @@ class PhoneBridgeService : Service() {
                 headingDeg = BridgeBus.lastBearing.value,
                 route = route?.points,
                 zoom = zoom,
-                style = BridgeBus.mapStyle.value
+                mapStyle = BridgeBus.mapStyle.value,
+                cartoApiKey = BridgeBus.cartoApiKey.value,
+                panDxPx = BridgeBus.panDxPx.value,
+                panDyPx = BridgeBus.panDyPx.value
             )
             if (!b64.isNullOrBlank()) {
                 val frame = MapFramePacket(
@@ -235,6 +272,14 @@ class PhoneBridgeService : Service() {
                             val cfg = json.decodeFromString<HuConfigPacket>(text)
                             BridgeBus.setMapStyle(cfg.mapStyle)
                             BridgeBus.setAutoZoom(cfg.autoZoom)
+                        }
+                        "map_pan" -> {
+                            val pan = json.decodeFromString<MapPanPacket>(text)
+                            if (pan.reset) {
+                                BridgeBus.resetPanOffset()
+                            } else {
+                                BridgeBus.addPanOffset(pan.dxPx, pan.dyPx)
+                            }
                         }
                     }
                 } catch (_: Exception) {

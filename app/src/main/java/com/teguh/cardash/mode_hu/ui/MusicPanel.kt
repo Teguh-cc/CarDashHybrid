@@ -171,8 +171,8 @@ fun MusicPanel(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color(0x33FFFFFF)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -192,7 +192,7 @@ fun MusicPanel(
                         Text(
                             text = media.title.ifBlank { "Belum ada lagu" },
                             color = Color.White,
-                            fontSize = 16.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -200,14 +200,15 @@ fun MusicPanel(
                         Text(
                             text = media.artist.ifBlank { "Hubungkan Mode HP" },
                             color = Color(0xCCCBD5E1),
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${formatMs(currentPosMs)} / ${formatMs(media.durationMs)}",
                             color = Color(0xAA94A3B8),
-                            fontSize = 11.sp
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }

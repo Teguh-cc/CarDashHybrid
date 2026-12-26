@@ -5,6 +5,7 @@ import com.teguh.cardash.core.model.GpsPacket
 import com.teguh.cardash.core.model.HuConfigPacket
 import com.teguh.cardash.core.model.LyricOffsetPacket
 import com.teguh.cardash.core.model.MapFramePacket
+import com.teguh.cardash.core.model.MapPanPacket
 import com.teguh.cardash.core.model.MediaCmdPacket
 import com.teguh.cardash.core.model.MediaPacket
 import com.teguh.cardash.core.model.NavPacket
@@ -54,8 +55,8 @@ class DashWsServer(private val port: Int = 8765) {
     private val _media = MutableStateFlow(MediaPacket())
     val media = _media.asStateFlow()
 
-    private val _waNotif = MutableStateFlow<WaNotifPacket?>(null)
-    val waNotif = _waNotif.asStateFlow()
+    private val _waNotifs = MutableStateFlow<List<WaNotifPacket>>(emptyList())
+    val waNotifs = _waNotifs.asStateFlow()
 
     private val _lyricOffsetMs = MutableStateFlow(0L)
     val lyricOffsetMs = _lyricOffsetMs.asStateFlow()
@@ -103,24 +104,26 @@ class DashWsServer(private val port: Int = 8765) {
         _clientConnected.value = false
     }
 
-    fun clearWaNotif() {
-        _waNotif.value = null
+    fun dismissWaNotif(timestamp: Long) {
+        _waNotifs.value = _waNotifs.value.filterNot { it.timestamp == timestamp }
     }
 
     fun sendHuConfig(mapStyle: String, autoZoom: Boolean) {
         val payload = json.encodeToString(HuConfigPacket(mapStyle = mapStyle, autoZoom = autoZoom))
-        scope.launch {
-            sessions.forEach { session ->
-                try {
-                    session.send(Frame.Text(payload))
-                } catch (_: Exception) {
-                }
-            }
-        }
+        broadcast(payload)
+    }
+
+    fun sendMapPan(dxPx: Float = 0f, dyPx: Float = 0f, reset: Boolean = false) {
+        val payload = json.encodeToString(MapPanPacket(dxPx = dxPx, dyPx = dyPx, reset = reset))
+        broadcast(payload)
     }
 
     fun sendMediaCommand(action: String) {
         val payload = json.encodeToString(MediaCmdPacket(action = action))
+        broadcast(payload)
+    }
+
+    private fun broadcast(payload: String) {
         scope.launch {
             sessions.forEach { session ->
                 try {
@@ -139,7 +142,16 @@ class DashWsServer(private val port: Int = 8765) {
                 "dest" -> _dest.value = json.decodeFromString<DestPacket>(raw)
                 "map_frame" -> _mapFrame.value = json.decodeFromString<MapFramePacket>(raw)
                 "media" -> _media.value = json.decodeFromString<MediaPacket>(raw)
-                "wa_notif" -> _waNotif.value = json.decodeFromString<WaNotifPacket>(raw)
+                "wa_notif" -> {
+                    val notif = json.decodeFromString<WaNotifPacket>(raw)
+                    val current = _waNotifs.value
+                        .filterNot { it.sender == notif.sender && it.message == notif.message }
+                    _waNotifs.value = (listOf(notif) + current).take(3)
+                    scope.launch {
+                        delay(8500L)
+                        dismissWaNotif(notif.timestamp)
+                    }
+                }
                 "lyric_offset" -> _lyricOffsetMs.value = json.decodeFromString<LyricOffsetPacket>(raw).offsetMs
             }
         } catch (_: Exception) {

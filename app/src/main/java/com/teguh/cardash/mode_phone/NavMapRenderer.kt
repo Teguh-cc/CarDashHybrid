@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.Base64
@@ -43,71 +45,138 @@ object NavMapRenderer {
         return x to y
     }
 
-    private fun tileUrl(style: String, z: Int, x: Int, y: Int): String = when (style) {
-        "voyager" -> "https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png"
-        "osm" -> "https://tile.openstreetmap.org/$z/$x/$y.png"
-        else -> "https://a.basemaps.cartocdn.com/dark_all/$z/$x/$y.png"
-    }
-
-    private fun tileDiskFile(style: String, z: Int, x: Int, y: Int): File? {
-        val root = cacheDir ?: return null
-        return File(root, "$style/$z/$x/$y.png")
-    }
-
-    private fun getOrFetchTileBytes(style: String, z: Int, x: Int, y: Int): ByteArray? {
-        val maxTile = 1 shl z
-        if (y < 0 || y >= maxTile) return null
-        val wrappedX = ((x % maxTile) + maxTile) % maxTile
-
-        val file = tileDiskFile(style, z, wrappedX, y)
-        if (file != null && file.exists() && file.length() > 100) {
-            try {
-                return file.readBytes()
-            } catch (_: Exception) {
-            }
+    private fun tileUrl(mapStyle: String, z: Int, x: Int, y: Int, apiKey: String): String {
+        val suffix = if (apiKey.isNotBlank()) "?api_key=${apiKey.trim()}" else ""
+        return when (mapStyle) {
+            "voyager" -> "https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png$suffix"
+            "dark_matter" -> "https://a.basemaps.cartocdn.com/dark_all/$z/$x/$y.png$suffix"
+            else -> "https://tile.openstreetmap.org/$z/$x/$y.png"
         }
+    }
 
+    private fun tileDiskFile(cacheKey: String, z: Int, x: Int, y: Int): File? {
+        val root = cacheDir ?: return null
+        return File(root, "$cacheKey/$z/$x/$y.png")
+    }
+
+    private fun downloadBytes(urlStr: String): Pair<Int, ByteArray?> {
         var conn: HttpURLConnection? = null
         return try {
-            val url = URL(tileUrl(style, z, wrappedX, y))
+            val url = URL(urlStr)
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "CarDashHybrid/1.6.1 (com.teguh.cardash)")
+                setRequestProperty("User-Agent", "CarDashHybrid/1.6.2 (com.teguh.cardash)")
                 connectTimeout = 2500
                 readTimeout = 2500
             }
-            if (conn.responseCode in 200..299) {
-                val bytes = conn.inputStream.use { it.readBytes() }
-                if (bytes.size > 100 && file != null) {
-                    try {
-                        file.parentFile?.mkdirs()
-                        file.writeBytes(bytes)
-                    } catch (_: Exception) {
-                    }
-                }
-                bytes
-            } else null
+            val code = conn.responseCode
+            if (code in 200..299) {
+                code to conn.inputStream.use { it.readBytes() }
+            } else {
+                code to null
+            }
         } catch (_: Exception) {
-            null
+            -1 to null
         } finally {
             conn?.disconnect()
         }
     }
 
-    private fun fetchTileBitmap(style: String, z: Int, x: Int, y: Int): Bitmap? {
+    private fun fetchTileBitmap(
+        mapStyle: String,
+        z: Int,
+        x: Int,
+        y: Int,
+        cartoApiKey: String
+    ): Pair<Bitmap?, Boolean> {
         val maxTile = 1 shl z
-        if (y < 0 || y >= maxTile) return null
+        if (y < 0 || y >= maxTile) return null to false
         val wrappedX = ((x % maxTile) + maxTile) % maxTile
-        val key = "$style/$z/$wrappedX/$y"
+        val cacheKey = if (mapStyle != "osm" && cartoApiKey.isNotBlank()) "${mapStyle}_key" else mapStyle
+        val key = "$cacheKey/$z/$wrappedX/$y"
 
         synchronized(tileCache) {
-            tileCache.get(key)?.let { return it }
+            tileCache.get(key)?.let { return it to false }
         }
 
-        val bytes = getOrFetchTileBytes(style, z, wrappedX, y) ?: return null
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-        synchronized(tileCache) { tileCache.put(key, bmp) }
-        return bmp
+        val file = tileDiskFile(cacheKey, z, wrappedX, y)
+        if (file != null && file.exists() && file.length() > 100) {
+            try {
+                val bytes = file.readBytes()
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp != null) {
+                    synchronized(tileCache) { tileCache.put(key, bmp) }
+                    return bmp to false
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // Try requested style first
+        val (code, bytes) = downloadBytes(tileUrl(mapStyle, z, wrappedX, y, cartoApiKey))
+        if (bytes != null && bytes.size > 100) {
+            file?.let {
+                try {
+                    it.parentFile?.mkdirs()
+                    it.writeBytes(bytes)
+                } catch (_: Exception) {
+                }
+            }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (bmp != null) {
+                synchronized(tileCache) { tileCache.put(key, bmp) }
+                return bmp to false
+            }
+        }
+
+        // Fallback to free OSM Standard if CartoDB requires an API key (401/403) or fails
+        if (mapStyle != "osm" && (code == 401 || code == 403 || code <= 0)) {
+            val osmKey = "osm/$z/$wrappedX/$y"
+            synchronized(tileCache) {
+                tileCache.get(osmKey)?.let { return it to true }
+            }
+            val osmFile = tileDiskFile("osm", z, wrappedX, y)
+            if (osmFile != null && osmFile.exists() && osmFile.length() > 100) {
+                try {
+                    val ob = osmFile.readBytes()
+                    val bmp = BitmapFactory.decodeByteArray(ob, 0, ob.size)
+                    if (bmp != null) {
+                        synchronized(tileCache) { tileCache.put(osmKey, bmp) }
+                        return bmp to true
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            val (_, fallbackBytes) = downloadBytes("https://tile.openstreetmap.org/$z/$wrappedX/$y.png")
+            if (fallbackBytes != null && fallbackBytes.size > 100) {
+                osmFile?.let {
+                    try {
+                        it.parentFile?.mkdirs()
+                        it.writeBytes(fallbackBytes)
+                    } catch (_: Exception) {
+                    }
+                }
+                val bmp = BitmapFactory.decodeByteArray(fallbackBytes, 0, fallbackBytes.size)
+                if (bmp != null) {
+                    synchronized(tileCache) { tileCache.put(osmKey, bmp) }
+                    return bmp to true
+                }
+            }
+        }
+
+        return null to false
+    }
+
+    private fun darkInvertFilter(): ColorMatrixColorFilter {
+        val invert = ColorMatrix(
+            floatArrayOf(
+                -0.88f, 0f, 0f, 0f, 235f,
+                0f, -0.88f, 0f, 0f, 240f,
+                0f, 0f, -0.82f, 0f, 245f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        return ColorMatrixColorFilter(invert)
     }
 
     fun renderMapBase64(
@@ -116,11 +185,14 @@ object NavMapRenderer {
         headingDeg: Float,
         route: List<MapPoint>?,
         zoom: Int = 16,
-        style: String = "dark_matter"
+        mapStyle: String = "dark_matter",
+        cartoApiKey: String = "",
+        panDxPx: Float = 0f,
+        panDyPx: Float = 0f
     ): String? {
         return try {
-            val safeStyle = when (style) {
-                "voyager", "osm" -> style
+            val safeStyle = when (mapStyle) {
+                "voyager", "osm" -> mapStyle
                 else -> "dark_matter"
             }
             val isDark = safeStyle == "dark_matter"
@@ -131,24 +203,33 @@ object NavMapRenderer {
 
             val cx = WIDTH / 2f
             val cy = HEIGHT * 0.56f
-            val (userWorldX, userWorldY) = latLonToWorldPx(lat, lon, z)
-            val centerTileX = floor(userWorldX / TILE_SIZE).toInt()
-            val centerTileY = floor(userWorldY / TILE_SIZE).toInt()
+            val (rawUserX, rawUserY) = latLonToWorldPx(lat, lon, z)
+            val viewWorldX = rawUserX - panDxPx
+            val viewWorldY = rawUserY - panDyPx
+            val centerTileX = floor(viewWorldX / TILE_SIZE).toInt()
+            val centerTileY = floor(viewWorldY / TILE_SIZE).toInt()
+
+            val effectiveHeading = if (abs(panDxPx) > 4f || abs(panDyPx) > 4f) 0f else headingDeg
 
             canvas.save()
-            canvas.rotate(-headingDeg, cx, cy)
+            canvas.rotate(-effectiveHeading, cx, cy)
 
-            val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+            val normalTilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+            val darkFallbackPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = darkInvertFilter()
+            }
 
-            // 3x3 tile grid keeps rendering ultra-fast over weak mobile data
+            // 3x3 tile grid keeps rendering fast over weak mobile data
             for (dx in -1..1) {
                 for (dy in -1..1) {
                     val tx = centerTileX + dx
                     val ty = centerTileY + dy
-                    val tile = fetchTileBitmap(safeStyle, z, tx, ty) ?: continue
-                    val drawX = (tx * TILE_SIZE - userWorldX).toFloat() + cx
-                    val drawY = (ty * TILE_SIZE - userWorldY).toFloat() + cy
-                    canvas.drawBitmap(tile, drawX, drawY, tilePaint)
+                    val (tile, isOsmFallback) = fetchTileBitmap(safeStyle, z, tx, ty, cartoApiKey)
+                    if (tile == null) continue
+                    val drawX = (tx * TILE_SIZE - viewWorldX).toFloat() + cx
+                    val drawY = (ty * TILE_SIZE - viewWorldY).toFloat() + cy
+                    val paint = if (isDark && isOsmFallback) darkFallbackPaint else normalTilePaint
+                    canvas.drawBitmap(tile, drawX, drawY, paint)
                 }
             }
 
@@ -157,9 +238,9 @@ object NavMapRenderer {
                 var started = false
                 for (pt in route) {
                     val (wx, wy) = latLonToWorldPx(pt.lat, pt.lon, z)
-                    val sx = (wx - userWorldX).toFloat() + cx
-                    val sy = (wy - userWorldY).toFloat() + cy
-                    if (abs(sx - cx) > 950f || abs(sy - cy) > 950f) {
+                    val sx = (wx - viewWorldX).toFloat() + cx
+                    val sy = (wy - viewWorldY).toFloat() + cy
+                    if (abs(sx - cx) > 1050f || abs(sy - cy) > 1050f) {
                         if (started) {
                             path.lineTo(sx, sy)
                             started = false
@@ -192,9 +273,10 @@ object NavMapRenderer {
                 canvas.drawPath(path, routePaint)
             }
 
-            canvas.restore()
+            // Draw car arrow at user's actual position (follows map when panned)
+            val markerX = (rawUserX - viewWorldX).toFloat() + cx
+            val markerY = (rawUserY - viewWorldY).toFloat() + cy
 
-            // Compact location arrow (~45% smaller so it fits road widths cleanly)
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.style = Paint.Style.FILL
                 color = if (isDark) Color.parseColor("#4D00E5FF") else Color.parseColor("#3D1A73E8")
@@ -210,16 +292,22 @@ object NavMapRenderer {
                 strokeJoin = Paint.Join.ROUND
             }
 
+            canvas.save()
+            canvas.translate(markerX, markerY)
+            canvas.rotate(headingDeg)
             val arrow = Path().apply {
-                moveTo(cx, cy - 9f)
-                lineTo(cx + 7f, cy + 7f)
-                lineTo(cx, cy + 3.5f)
-                lineTo(cx - 7f, cy + 7f)
+                moveTo(0f, -9f)
+                lineTo(7f, 7f)
+                lineTo(0f, 3.5f)
+                lineTo(-7f, 7f)
                 close()
             }
-            canvas.drawCircle(cx, cy, 12f, haloPaint)
+            canvas.drawCircle(0f, 0f, 12f, haloPaint)
             canvas.drawPath(arrow, markerFill)
             canvas.drawPath(arrow, markerStroke)
+            canvas.restore()
+
+            canvas.restore()
 
             val baos = ByteArrayOutputStream()
             bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos)

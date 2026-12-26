@@ -113,7 +113,7 @@ fun HuDashboardScreen(
     val nav by server.nav.collectAsState()
     val mapFrame by server.mapFrame.collectAsState()
     val media by server.media.collectAsState()
-    val waNotif by server.waNotif.collectAsState()
+    val waNotifs by server.waNotifs.collectAsState()
     val lyricOffsetMs by server.lyricOffsetMs.collectAsState()
     val connected by server.clientConnected.collectAsState()
 
@@ -124,12 +124,7 @@ fun HuDashboardScreen(
         }
     }
 
-    LaunchedEffect(waNotif?.timestamp) {
-        if (waNotif != null) {
-            delay(7500L)
-            server.clearWaNotif()
-        }
-    }
+
 
     val rootBg = if (darkMode) Color(0xFF0A0E14) else Color(0xFFE2E8F0)
     val barBg = if (darkMode) Color(0xFF0F141D) else Color(0xFFF8FAFC)
@@ -157,6 +152,8 @@ fun HuDashboardScreen(
                     MapPanel(
                         mapFrame = mapFrame,
                         darkMode = darkMode,
+                        onPan = { dx, dy -> server.sendMapPan(dxPx = dx, dyPx = dy) },
+                        onResetPan = { server.sendMapPan(reset = true) },
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -195,15 +192,16 @@ fun HuDashboardScreen(
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AnimatedVisibility(
-                        visible = waNotif != null,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        waNotif?.let { notif ->
+                    waNotifs.forEach { notif ->
+                        AnimatedVisibility(
+                            visible = true,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
                             WaNotifBanner(
                                 notif = notif,
-                                darkMode = darkMode
+                                darkMode = darkMode,
+                                modifier = Modifier.clickable { server.dismissWaNotif(notif.timestamp) }
                             )
                         }
                     }
@@ -243,7 +241,7 @@ fun HuDashboardScreen(
                     Icon(
                         Icons.Rounded.Bluetooth,
                         contentDescription = "Bluetooth",
-                        tint = barFg,
+                        tint = if (connected) Color(0xFF4ADE80) else Color(0xFF94A3B8),
                         modifier = Modifier.size(18.dp)
                     )
                     Icon(
@@ -278,15 +276,26 @@ fun HuDashboardScreen(
                     }
                 }
 
-                Text(
-                    text = if (connected) "HP OK" else "Standby",
-                    color = if (connected) Color(0xFF4ADE80) else Color(0xFFFBBF24),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(72.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "v1.6.2",
+                        color = if (darkMode) Color(0xFF64748B) else Color(0xFF94A3B8),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (connected) "HP OK" else "Standby",
+                        color = if (connected) Color(0xFF4ADE80) else Color(0xFFFBBF24),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        textAlign = TextAlign.End
+                    )
+                }
             }
         }
 

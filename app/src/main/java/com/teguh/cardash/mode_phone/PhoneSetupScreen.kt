@@ -70,6 +70,8 @@ fun PhoneSetupScreen(
     val mapZoom by BridgeBus.mapZoom.collectAsState()
     val mapStyle by BridgeBus.mapStyle.collectAsState()
     val autoZoom by BridgeBus.autoZoom.collectAsState()
+    val cartoApiKey by BridgeBus.cartoApiKey.collectAsState()
+    var apiKeyDraft by remember(cartoApiKey) { mutableStateOf(cartoApiKey) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -331,6 +333,20 @@ fun PhoneSetupScreen(
                 }
             }
         }
+
+        OutlinedTextField(
+            value = apiKeyDraft,
+            onValueChange = {
+                apiKeyDraft = it
+                BridgeBus.setCartoApiKey(it)
+            },
+            label = { Text("CARTO API Key (opsional)") },
+            placeholder = { Text("Kosongkan untuk fallback OSM otomatis") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(4.dp))
 
         // Map zoom & style controls
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

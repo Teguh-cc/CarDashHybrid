@@ -118,24 +118,24 @@ fun FloatingClockCard(darkMode: Boolean, modifier: Modifier = Modifier) {
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(18.dp))
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.End
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (darkMode) Color(0x590B1018) else Color(0x73FFFFFF))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = timeText,
             color = fg,
-            fontSize = 42.sp,
-            lineHeight = 44.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 48.sp,
+            lineHeight = 48.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-1).sp
         )
         Text(
             text = dateText,
-            color = subFg,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
+            color = if (darkMode) Color(0xDDE2E8F0) else Color(0xDD1E293B),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }

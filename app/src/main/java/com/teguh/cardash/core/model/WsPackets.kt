@@ -81,6 +81,14 @@ data class HuConfigPacket(
 )
 
 @Serializable
+data class MapPanPacket(
+    val type: String = "map_pan",
+    @SerialName("dx_px") val dxPx: Float = 0f,
+    @SerialName("dy_px") val dyPx: Float = 0f,
+    val reset: Boolean = false
+)
+
+@Serializable
 data class PacketHeader(
     val type: String
 )
