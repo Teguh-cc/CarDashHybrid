@@ -74,6 +74,13 @@ data class MapFramePacket(
 )
 
 @Serializable
+data class HuConfigPacket(
+    val type: String = "hu_config",
+    @SerialName("map_style") val mapStyle: String = "dark_matter",
+    @SerialName("auto_zoom") val autoZoom: Boolean = true
+)
+
+@Serializable
 data class PacketHeader(
     val type: String
 )

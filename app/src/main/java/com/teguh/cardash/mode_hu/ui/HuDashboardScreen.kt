@@ -1,7 +1,8 @@
 package com.teguh.cardash.mode_hu.ui
 
-import android.content.Context
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.provider.Settings
 import android.widget.Toast
@@ -38,21 +39,15 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +67,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.teguh.cardash.core.util.NetworkUtil
 import com.teguh.cardash.mode_hu.lyrics.LrcLibClient
@@ -89,14 +87,15 @@ private data class InstalledApp(
 @Composable
 fun HuDashboardScreen(
     darkMode: Boolean,
+    themeMode: String,
     mapStyle: String,
-    cartoApiKey: String,
-    northUp: Boolean,
+    autoZoom: Boolean,
+    showSpeedometer: Boolean,
     speedLimitWarn: Int,
-    onToggleDarkMode: (Boolean) -> Unit,
+    onChangeThemeMode: (String) -> Unit,
     onChangeMapStyle: (String) -> Unit,
-    onSaveCartoApiKey: (String) -> Unit,
-    onToggleNorthUp: (Boolean) -> Unit,
+    onToggleAutoZoom: (Boolean) -> Unit,
+    onToggleShowSpeedometer: (Boolean) -> Unit,
     onSwitchMode: () -> Unit
 ) {
     val context = LocalContext.current
@@ -117,6 +116,13 @@ fun HuDashboardScreen(
     val waNotif by server.waNotif.collectAsState()
     val lyricOffsetMs by server.lyricOffsetMs.collectAsState()
     val connected by server.clientConnected.collectAsState()
+
+    // Sync map style & auto-zoom to phone whenever connected or changed
+    LaunchedEffect(connected, mapStyle, autoZoom) {
+        if (connected) {
+            server.sendHuConfig(mapStyle = mapStyle, autoZoom = autoZoom)
+        }
+    }
 
     LaunchedEffect(waNotif?.timestamp) {
         if (waNotif != null) {
@@ -170,15 +176,17 @@ fun HuDashboardScreen(
                             .padding(top = 36.dp, start = 12.dp, end = 12.dp)
                     )
 
-                    SpeedometerGauge(
-                        speedKmh = gps.speedKmh,
-                        eta = nav.eta,
-                        speedLimitWarn = speedLimitWarn,
-                        darkMode = darkMode,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(12.dp)
-                    )
+                    if (showSpeedometer) {
+                        SpeedometerGauge(
+                            speedKmh = gps.speedKmh,
+                            eta = nav.eta,
+                            speedLimitWarn = speedLimitWarn,
+                            darkMode = darkMode,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(12.dp)
+                        )
+                    }
                 }
 
                 Column(
@@ -212,7 +220,7 @@ fun HuDashboardScreen(
                 }
             }
 
-            // Bottom launcher bar
+            // Bottom launcher bar (Maps & Music shortcuts removed to prevent accidental taps)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -247,29 +255,11 @@ fun HuDashboardScreen(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { showAppDrawer = false }) {
                         Icon(Icons.Rounded.Home, contentDescription = "Home", tint = barFg)
-                    }
-                    IconButton(onClick = {
-                        launchAnyPackage(
-                            context,
-                            listOf("com.google.android.apps.maps", "com.waze"),
-                            "Aplikasi Maps tidak ditemukan"
-                        )
-                    }) {
-                        Icon(Icons.Rounded.Map, contentDescription = "Maps", tint = Color(0xFF38BDF8))
-                    }
-                    IconButton(onClick = {
-                        launchAnyPackage(
-                            context,
-                            listOf("com.spotify.music", "com.google.android.apps.youtube.music"),
-                            "Aplikasi Musik tidak ditemukan"
-                        )
-                    }) {
-                        Icon(Icons.Rounded.MusicNote, contentDescription = "Music", tint = Color(0xFFFB7185))
                     }
                     IconButton(onClick = { showAppDrawer = !showAppDrawer }) {
                         Icon(Icons.Rounded.Apps, contentDescription = "Daftar Aplikasi", tint = Color(0xFFFBBF24))
@@ -321,117 +311,335 @@ fun HuDashboardScreen(
     }
 
     if (showSettings) {
-        val localIp = remember { NetworkUtil.getLocalIpAddress() }
-        val wsUrl = "ws://$localIp:8765/ws"
-        val qrBitmap = remember(wsUrl) { NetworkUtil.generateQrBitmap(wsUrl, 280) }
-        var keyDraft by remember(cartoApiKey) { mutableStateOf(cartoApiKey) }
-
-        AlertDialog(
-            onDismissRequest = {
-                onSaveCartoApiKey(keyDraft)
+        GoldenStyleSettingsDialog(
+            darkMode = darkMode,
+            themeMode = themeMode,
+            mapStyle = mapStyle,
+            autoZoom = autoZoom,
+            showSpeedometer = showSpeedometer,
+            onChangeThemeMode = onChangeThemeMode,
+            onChangeMapStyle = onChangeMapStyle,
+            onToggleAutoZoom = onToggleAutoZoom,
+            onToggleShowSpeedometer = onToggleShowSpeedometer,
+            onSwitchMode = {
                 showSettings = false
+                onSwitchMode()
             },
-            title = { Text("Pengaturan Head Unit") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            onDismiss = { showSettings = false }
+        )
+    }
+}
+
+@Composable
+private fun GoldenStyleSettingsDialog(
+    darkMode: Boolean,
+    themeMode: String,
+    mapStyle: String,
+    autoZoom: Boolean,
+    showSpeedometer: Boolean,
+    onChangeThemeMode: (String) -> Unit,
+    onChangeMapStyle: (String) -> Unit,
+    onToggleAutoZoom: (Boolean) -> Unit,
+    onToggleShowSpeedometer: (Boolean) -> Unit,
+    onSwitchMode: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val localIp = remember { NetworkUtil.getLocalIpAddress() }
+    val wsUrl = "ws://$localIp:8765/ws"
+    val qrBitmap = remember(wsUrl) { NetworkUtil.generateQrBitmap(wsUrl, 220) }
+
+    val locGranted = remember {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+    val versionName = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.6.1"
+        } catch (_: Exception) {
+            "1.6.1"
+        }
+    }
+
+    val panelBg = if (darkMode) Color(0xFF0E131B) else Color(0xFFF1F5F9)
+    val cardBg = if (darkMode) Color(0xFF17202E) else Color.White
+    val titleFg = if (darkMode) Color.White else Color(0xFF0F172A)
+    val descFg = if (darkMode) Color(0xFF94A3B8) else Color(0xFF475569)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(panelBg)
+                .padding(horizontal = 24.dp, vertical = 18.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Pengaturan",
+                    color = titleFg,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = titleFg)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Connection card (IP + QR)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cardBg)
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Masukkan IP ini di Mode HP:", fontSize = 13.sp)
-                    Text(localIp, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Koneksi Mode HP", color = titleFg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Masukkan IP lokal berikut di Mode HP:", color = descFg, fontSize = 12.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(localIp, color = Color(0xFF38BDF8), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
                     qrBitmap?.let {
                         Image(
                             bitmap = it.asImageBitmap(),
                             contentDescription = "QR IP",
-                            modifier = Modifier.size(130.dp)
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White)
+                                .padding(4.dp)
                         )
                     }
+                }
 
-                    OutlinedTextField(
-                        value = keyDraft,
-                        onValueChange = { keyDraft = it },
-                        label = { Text("CARTO API Key") },
-                        placeholder = { Text("Tempel API key CARTO") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                // Tema (Terang / Gelap / Otomatis)
+                SettingsChoiceRow(
+                    cardBg = cardBg,
+                    titleFg = titleFg,
+                    descFg = descFg,
+                    title = "Tema",
+                    desc = "Terang, gelap, atau otomatis (gelap pukul 18.00–06.00).",
+                    options = listOf("light" to "Terang", "dark" to "Gelap", "auto" to "Otomatis"),
+                    selectedId = themeMode,
+                    onSelect = onChangeThemeMode
+                )
 
-                    Text(
-                        text = "Gaya Peta CARTO (osmdroid)",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.align(Alignment.Start)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            "voyager" to "Voyager",
-                            "dark" to "Dark",
-                            "light" to "Light"
-                        ).forEach { (id, label) ->
-                            val selected = mapStyle == id
-                            if (selected) {
-                                Button(
-                                    onClick = { onChangeMapStyle(id) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                                ) {
-                                    Text(label, fontSize = 12.sp, maxLines = 1)
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { onChangeMapStyle(id) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                                ) {
-                                    Text(label, fontSize = 12.sp, maxLines = 1)
-                                }
-                            }
+                // Gaya Peta OSM
+                SettingsChoiceRow(
+                    cardBg = cardBg,
+                    titleFg = titleFg,
+                    descFg = descFg,
+                    title = "Gaya Peta OSM",
+                    desc = "Dark Matter tajam untuk malam, Voyager mirip Google Maps siang.",
+                    options = listOf("dark_matter" to "Dark", "voyager" to "Voyager", "osm" to "OSM"),
+                    selectedId = mapStyle,
+                    onSelect = onChangeMapStyle
+                )
+
+                // Auto-Zoom Peta
+                SettingsChoiceRow(
+                    cardBg = cardBg,
+                    titleFg = titleFg,
+                    descFg = descFg,
+                    title = "Zoom Peta",
+                    desc = "Otomatis menyesuaikan kecepatan & sisa jarak tujuan.",
+                    options = listOf("auto" to "Otomatis", "manual" to "Manual"),
+                    selectedId = if (autoZoom) "auto" else "manual",
+                    onSelect = { onToggleAutoZoom(it == "auto") }
+                )
+
+                // Speedometer
+                SettingsChoiceRow(
+                    cardBg = cardBg,
+                    titleFg = titleFg,
+                    descFg = descFg,
+                    title = "Speedometer",
+                    desc = "Sembunyikan bila sudah cukup melihat speedometer bawaan mobil.",
+                    options = listOf("show" to "Tampilkan", "hide" to "Sembunyikan"),
+                    selectedId = if (showSpeedometer) "show" else "hide",
+                    onSelect = { onToggleShowSpeedometer(it == "show") }
+                )
+
+                // Jadikan tampilan utama
+                SettingsActionRow(
+                    cardBg = cardBg,
+                    titleFg = titleFg,
+                    descFg = descFg,
+                    title = "Jadikan tampilan utama",
+                    desc = "Buka pengaturan Aplikasi Home agar CarDash tampil saat headunit menyala.",
+                    btnLabel = "Buka",
+                    isOk = false,
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) {
+                            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }
                     }
+                )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Tema Gelap (UI)", fontSize = 13.sp)
-                        Switch(checked = darkMode, onCheckedChange = onToggleDarkMode)
+                // Lokasi GPS
+                SettingsActionRow(
+                    cardBg = cardBg,
+                    titleFg = titleFg,
+                    descFg = descFg,
+                    title = "Lokasi (GPS)",
+                    desc = "Diperlukan bila menggunakan sensor GPS headunit.",
+                    btnLabel = if (locGranted) "Diizinkan" else "Buka",
+                    isOk = locGranted,
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Peta North-Up", fontSize = 13.sp)
-                            Text("Utara selalu di atas", fontSize = 11.sp, color = Color(0xFF94A3B8))
-                        }
-                        Switch(checked = northUp, onCheckedChange = onToggleNorthUp)
+                )
+
+                // Pengaturan Android
+                SettingsActionRow(
+                    cardBg = cardBg,
+                    titleFg = titleFg,
+                    descFg = descFg,
+                    title = "Pengaturan Android",
+                    desc = "Buka pengaturan sistem headunit.",
+                    btnLabel = "Buka",
+                    isOk = false,
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(onClick = {
-                        onSaveCartoApiKey(keyDraft)
-                        showSettings = false
-                        onSwitchMode()
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Ganti Mode Aplikasi")
+                )
+
+                // Ganti Mode Aplikasi
+                SettingsActionRow(
+                    cardBg = cardBg,
+                    titleFg = titleFg,
+                    descFg = descFg,
+                    title = "Mode Aplikasi",
+                    desc = "Pindah antara Mode Head Unit dan Mode HP.",
+                    btnLabel = "Ganti Mode",
+                    isOk = false,
+                    onClick = onSwitchMode
+                )
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "CarDashHybrid v$versionName",
+                    color = descFg,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsChoiceRow(
+    cardBg: Color,
+    titleFg: Color,
+    descFg: Color,
+    title: String,
+    desc: String,
+    options: List<Pair<String, String>>,
+    selectedId: String,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(cardBg)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = titleFg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(desc, color = descFg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (id, label) ->
+                val selected = id == selectedId
+                if (selected) {
+                    Button(
+                        onClick = { onSelect(id) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(label, fontSize = 12.sp, maxLines = 1)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { onSelect(id) },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(label, fontSize = 12.sp, maxLines = 1)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onSaveCartoApiKey(keyDraft)
-                    showSettings = false
-                }) { Text("Simpan & Tutup") }
             }
-        )
+        }
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    cardBg: Color,
+    titleFg: Color,
+    descFg: Color,
+    title: String,
+    desc: String,
+    btnLabel: String,
+    isOk: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(cardBg)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = titleFg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(desc, color = descFg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (isOk) {
+            OutlinedButton(
+                onClick = onClick,
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+            ) {
+                Text(btnLabel, fontSize = 12.sp, color = Color(0xFF4ADE80), maxLines = 1)
+            }
+        } else {
+            Button(
+                onClick = onClick,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+            ) {
+                Text(btnLabel, fontSize = 12.sp, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -524,16 +732,4 @@ private fun AppDrawerOverlay(
             }
         }
     }
-}
-
-private fun launchAnyPackage(context: Context, packages: List<String>, fallbackMsg: String) {
-    val pm = context.packageManager
-    for (pkg in packages) {
-        val intent = pm.getLaunchIntentForPackage(pkg)
-        if (intent != null) {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return
-        }
-    }
-    Toast.makeText(context, fallbackMsg, Toast.LENGTH_SHORT).show()
 }

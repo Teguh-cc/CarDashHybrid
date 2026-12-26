@@ -51,7 +51,7 @@ object OsmRouter {
         query: String,
         biasLat: Double? = null,
         biasLon: Double? = null,
-        limit: Int = 5
+        limit: Int = 10
     ): List<PlaceSuggestion> {
         val clean = query.trim()
         if (clean.length < 2) return emptyList()
@@ -115,7 +115,7 @@ object OsmRouter {
             photonConn?.disconnect()
         }
 
-        if (results.isNotEmpty()) return results
+        if (results.isNotEmpty()) return results.sortedBy { it.distanceMeters ?: Double.MAX_VALUE }
 
         // 2. Fallback to Nominatim
         var nomConn: HttpURLConnection? = null
@@ -150,7 +150,7 @@ object OsmRouter {
             nomConn?.disconnect()
         }
 
-        return results
+        return results.sortedBy { it.distanceMeters ?: Double.MAX_VALUE }
     }
 
     fun fetchCarRoute(
@@ -307,5 +307,56 @@ object OsmRouter {
             poly.add(MapPoint(lat / 1e6, lon / 1e6))
         }
         return poly
+    }
+
+    /**
+     * Resolves shortened Google Maps Share URLs (maps.app.goo.gl) by following HTTP redirects
+     * and extracts coordinates from @lat,lon, !3dLAT!4dLON, or q=lat,lon.
+     */
+    fun resolveSharedMapsLink(rawUrl: String): Pair<Double, Double>? {
+        val urlRegex = Regex("https?://\\S+")
+        val startUrl = urlRegex.find(rawUrl)?.value ?: return null
+        extractCoordsFromUrl(startUrl)?.let { return it }
+
+        var current = startUrl
+        repeat(5) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Android)")
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                val code = conn.responseCode
+                val loc = conn.getHeaderField("Location")
+                if (code in 300..399 && !loc.isNullOrBlank()) {
+                    extractCoordsFromUrl(loc)?.let { return it }
+                    current = loc
+                } else {
+                    extractCoordsFromUrl(conn.url.toString())?.let { return it }
+                    return null
+                }
+            } catch (_: Exception) {
+                return null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return null
+    }
+
+    private fun extractCoordsFromUrl(url: String): Pair<Double, Double>? {
+        Regex("!3d(-?\\d+\\.\\d+)!4d(-?\\d+\\.\\d+)").find(url)?.let { m ->
+            return m.groupValues[1].toDouble() to m.groupValues[2].toDouble()
+        }
+        Regex("@(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)").find(url)?.let { m ->
+            return m.groupValues[1].toDouble() to m.groupValues[2].toDouble()
+        }
+        Regex("[?&](?:q|ll|destination)=(-?\\d+\\.\\d+)(?:,|%2C)(-?\\d+\\.\\d+)").find(url)?.let { m ->
+            return m.groupValues[1].toDouble() to m.groupValues[2].toDouble()
+        }
+        return null
     }
 }

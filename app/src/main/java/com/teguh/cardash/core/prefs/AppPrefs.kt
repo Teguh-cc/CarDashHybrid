@@ -22,7 +22,10 @@ class AppPrefs(private val context: Context) {
         val APP_MODE = stringPreferencesKey("app_mode")
         val HU_IP = stringPreferencesKey("hu_ip")
         val DARK_MODE = booleanPreferencesKey("dark_mode")
-        val MAP_STYLE = stringPreferencesKey("map_style") // voyager | dark | light
+        val THEME_MODE = stringPreferencesKey("theme_mode") // light | dark | auto
+        val MAP_STYLE = stringPreferencesKey("map_style")   // dark_matter | voyager | osm
+        val AUTO_ZOOM = booleanPreferencesKey("auto_zoom")
+        val SHOW_SPEEDOMETER = booleanPreferencesKey("show_speedometer")
         val CARTO_API_KEY = stringPreferencesKey("carto_api_key")
         val NORTH_UP = booleanPreferencesKey("north_up")
         val SPEED_LIMIT_WARN = intPreferencesKey("speed_limit_warn")
@@ -44,8 +47,21 @@ class AppPrefs(private val context: Context) {
         prefs[Keys.DARK_MODE] ?: true
     }
 
+    val themeMode: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.THEME_MODE] ?: if (prefs[Keys.DARK_MODE] == false) "light" else "dark"
+    }
+
     val mapStyle: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[Keys.MAP_STYLE] ?: "voyager"
+        val saved = prefs[Keys.MAP_STYLE] ?: "dark_matter"
+        if (saved == "dark" || saved == "light") "dark_matter" else saved
+    }
+
+    val autoZoom: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.AUTO_ZOOM] ?: true
+    }
+
+    val showSpeedometer: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SHOW_SPEEDOMETER] ?: true
     }
 
     val cartoApiKey: Flow<String> = context.dataStore.data.map { prefs ->
@@ -69,11 +85,30 @@ class AppPrefs(private val context: Context) {
     }
 
     suspend fun setDarkMode(dark: Boolean) {
-        context.dataStore.edit { it[Keys.DARK_MODE] = dark }
+        context.dataStore.edit {
+            it[Keys.DARK_MODE] = dark
+            it[Keys.THEME_MODE] = if (dark) "dark" else "light"
+        }
+    }
+
+    suspend fun setThemeMode(mode: String) {
+        context.dataStore.edit {
+            it[Keys.THEME_MODE] = mode
+            if (mode == "dark") it[Keys.DARK_MODE] = true
+            else if (mode == "light") it[Keys.DARK_MODE] = false
+        }
     }
 
     suspend fun setMapStyle(style: String) {
         context.dataStore.edit { it[Keys.MAP_STYLE] = style }
+    }
+
+    suspend fun setAutoZoom(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_ZOOM] = enabled }
+    }
+
+    suspend fun setShowSpeedometer(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_SPEEDOMETER] = show }
     }
 
     suspend fun setCartoApiKey(key: String) {

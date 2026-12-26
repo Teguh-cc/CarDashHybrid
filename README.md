@@ -1,17 +1,13 @@
-# CarDashHybrid (Dual-Mode Head Unit & Phone)
+# CarDashHybrid (Dual-Mode Head Unit & Phone) — v7.1
 
-Aplikasi Android Kotlin **1 APK Dual-Mode** untuk mengubah Head Unit Android (`YT9216BJ` / Android 8.1+) menjadi dashboard ala Android Auto yang ringan tanpa Android Auto Wireless.
+Aplikasi Android Kotlin **1 APK Dual-Mode** untuk mengubah Head Unit Android (`YT9216BJ` / Android 8.1+) menjadi dashboard ringan ala Android Auto.
 
-## Pembaruan Versi Ini (v7)
-- **Peta Ringan Tanpa WebView (`NavMapRenderer.kt`):** HP merender peta OpenStreetMap (`480×420` PNG, tema gelap/terang, garis rute cyan, panah arah hijau berputar *heading-up*) lalu mengirimkannya ke Head Unit via WebSocket Wi-Fi lokal. Bebas error `ERR_UNKNOWN_URL_SCHEME`, bebas blokir login Google, dan jauh lebih enteng di RAM `YT9216BJ`.
-- **Cache Tile Offline Otomatis:** Tile peta yang sudah pernah dimuat disimpan di disk HP (`filesDir/offline_tiles`) + RAM `LruCache`, jadi tetap tampil mulus saat lewat area sinyal lemah.
-- **Pencarian Autocomplete & Rute Mobil Gratis (`OsmRouter.kt`):** Cari lokasi langsung dari **Mode HP** menggunakan Photon API (fallback Nominatim), lalu hitung rute mobil via Valhalla (fallback OSRM) tanpa API key berbayar dan tanpa library Gradle baru.
-- **Shortcut Rumah, Kantor & Favorit (`SavedPlacesManager.kt`):** Pintasan 1-tap langsung di Mode HP.
-- **Akurasi GPS Lebih Baik:** Mode HP mendengarkan `GPS_PROVIDER` sekaligus `NETWORK_PROVIDER` sebagai fallback saat sinyal satelit lemah.
-- **Fix Sintaks v6:** Perbaikan `hideSystemBars()` di `MainActivity.kt` dan penghapusan regex WebView di `MapPanel.kt`.
-- **Tanda Tangan Permanen (`app/debug.keystore`):** Sama persis dengan v5/v6, jadi APK v7 bisa langsung **menimpa versi sebelumnya** tanpa perlu uninstall.
-
-## Build APK lewat GitHub Actions
-1. Upload seluruh **isi** folder `CarDashHybrid` ini ke root repository GitHub (branch `main`).
-2. Buka tab **Actions** → pilih **Build Android APK** → tunggu selesai.
-3. Unduh artefak **`CarDashHybrid-debug-apk`** (`app-debug.apk`).
+## Pembaruan v7.1 (`versionName = 1.6.1`)
+- **Panah Lokasi Lebih Proporsional & Tile Cepat (`NavMapRenderer.kt`):** Ukuran panah & halo diperkecil ±45%, grid 3×3 (`-1..1`), timeout `2.5s`, dan kualitas JPEG `82` supaya nama jalan tetap tajam.
+- **3 Gaya Peta OSM Gratis:** **Dark Matter** (tema gelap asli, teks putih tajam), **Voyager** (mirip Google Maps siang), dan **OSM Standard** — masing-masing punya cache disk terpisah.
+- **Auto-Zoom Otomatis:** Level zoom menyesuaikan kecepatan mobil (`>70 km/j` -> zoom 15, `30–70` -> zoom 16, `<30` atau `<500 m` dari tujuan -> zoom 17) dengan toggle **Otomatis / Manual**.
+- **Fix Cover Lagu Blank (`MediaObserver.kt`):** Saat lagu berganti dan cover menyusul belakangan, cover otomatis diambil ulang + fallback `DISPLAY_ICON`.
+- **Pencarian Lebih Akurat (`OsmRouter.kt`):** Hasil Photon/Nominatim dinaikkan ke `limit=10` & diurutkan berdasarkan jarak terdekat dari GPS HP, plus dukungan **Share dari Google Maps** (`maps.app.goo.gl`) langsung dihitung menjadi rute mobil cyan.
+- **Dock Bawah Lebih Aman:** Shortcut **Maps** dan **Musik** dihapus dari dock bawah supaya tidak sengaja kepencet pindah aplikasi.
+- **Halaman Pengaturan Ala GoldenDash:** Baris kartu full-width dengan tombol pill bersegmen (`Tema Terang/Gelap/Otomatis 18.00–06.00`, `Gaya Peta`, `Auto-Zoom`, `Speedometer Tampilkan/Sembunyikan`, `Jadikan tampilan utama`, izin GPS/Notifikasi, IP/QR, dan versi aplikasi).
+- **Tanda Tangan Permanen (`app/debug.keystore`):** Bisa langsung menimpa v5/v6/v7 tanpa uninstall.

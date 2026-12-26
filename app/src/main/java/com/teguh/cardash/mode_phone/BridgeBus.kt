@@ -39,6 +39,9 @@ object BridgeBus {
     private val _lastBearing = MutableStateFlow(0f)
     val lastBearing = _lastBearing.asStateFlow()
 
+    private val _lastSpeedKmh = MutableStateFlow(0)
+    val lastSpeedKmh = _lastSpeedKmh.asStateFlow()
+
     private val _activeRoute = MutableStateFlow<CarRouteResult?>(null)
     val activeRoute = _activeRoute.asStateFlow()
 
@@ -48,8 +51,11 @@ object BridgeBus {
     private val _mapZoom = MutableStateFlow(16)
     val mapZoom = _mapZoom.asStateFlow()
 
-    private val _mapDarkMode = MutableStateFlow(true)
-    val mapDarkMode = _mapDarkMode.asStateFlow()
+    private val _autoZoom = MutableStateFlow(true)
+    val autoZoom = _autoZoom.asStateFlow()
+
+    private val _mapStyle = MutableStateFlow("dark_matter") // dark_matter | voyager | osm
+    val mapStyle = _mapStyle.asStateFlow()
 
     fun emitWa(packet: WaNotifPacket) {
         _waEvents.tryEmit(packet)
@@ -72,9 +78,10 @@ object BridgeBus {
         _statusText.value = text
     }
 
-    fun updateLocation(lat: Double, lon: Double, bearing: Float) {
+    fun updateLocation(lat: Double, lon: Double, bearing: Float, speedKmh: Int = _lastSpeedKmh.value) {
         _lastLat.value = lat
         _lastLon.value = lon
+        _lastSpeedKmh.value = speedKmh
         if (bearing != 0f) _lastBearing.value = bearing
     }
 
@@ -90,17 +97,39 @@ object BridgeBus {
         _mapRenderTrigger.tryEmit(Unit)
     }
 
-    fun setMapZoom(zoom: Int) {
+    fun setMapZoom(zoom: Int, disableAuto: Boolean = false) {
+        if (disableAuto) _autoZoom.value = false
         _mapZoom.value = zoom.coerceIn(13, 18)
         _mapRenderTrigger.tryEmit(Unit)
     }
 
-    fun toggleMapDarkMode() {
-        _mapDarkMode.value = !_mapDarkMode.value
+    fun setAutoZoom(enabled: Boolean) {
+        _autoZoom.value = enabled
         _mapRenderTrigger.tryEmit(Unit)
     }
 
-    fun requestMapRender() {
+    fun setMapStyle(style: String) {
+        _mapStyle.value = when (style) {
+            "voyager", "osm" -> style
+            else -> "dark_matter"
+        }
         _mapRenderTrigger.tryEmit(Unit)
+    }
+
+    fun computeEffectiveZoom(): Int {
+        if (!_autoZoom.value) return _mapZoom.value
+        val speed = _lastSpeedKmh.value
+        val route = _activeRoute.value
+        val remainingMeters = route?.points?.lastOrNull()?.let { end ->
+            OsmRouter.haversineMeters(_lastLat.value, _lastLon.value, end.lat, end.lon)
+        }
+        val target = when {
+            remainingMeters != null && remainingMeters < 500.0 -> 17
+            speed > 70 -> 15
+            speed >= 30 -> 16
+            else -> 17
+        }
+        _mapZoom.value = target
+        return target
     }
 }

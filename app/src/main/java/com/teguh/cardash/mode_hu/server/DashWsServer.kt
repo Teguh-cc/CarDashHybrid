@@ -2,6 +2,7 @@ package com.teguh.cardash.mode_hu.server
 
 import com.teguh.cardash.core.model.DestPacket
 import com.teguh.cardash.core.model.GpsPacket
+import com.teguh.cardash.core.model.HuConfigPacket
 import com.teguh.cardash.core.model.LyricOffsetPacket
 import com.teguh.cardash.core.model.MapFramePacket
 import com.teguh.cardash.core.model.MediaCmdPacket
@@ -104,6 +105,18 @@ class DashWsServer(private val port: Int = 8765) {
 
     fun clearWaNotif() {
         _waNotif.value = null
+    }
+
+    fun sendHuConfig(mapStyle: String, autoZoom: Boolean) {
+        val payload = json.encodeToString(HuConfigPacket(mapStyle = mapStyle, autoZoom = autoZoom))
+        scope.launch {
+            sessions.forEach { session ->
+                try {
+                    session.send(Frame.Text(payload))
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     fun sendMediaCommand(action: String) {

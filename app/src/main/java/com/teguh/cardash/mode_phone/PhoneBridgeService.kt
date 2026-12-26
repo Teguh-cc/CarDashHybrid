@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.teguh.cardash.core.model.GpsPacket
+import com.teguh.cardash.core.model.HuConfigPacket
 import com.teguh.cardash.core.model.LyricOffsetPacket
 import com.teguh.cardash.core.model.MapFramePacket
 import com.teguh.cardash.core.model.MediaCmdPacket
@@ -53,7 +54,6 @@ class PhoneBridgeService : Service() {
 
     private val locationListener = LocationListener { loc: Location ->
         val now = System.currentTimeMillis()
-        // Ignore stale/inaccurate network fix if we received a fresh GPS fix recently
         if (loc.provider == LocationManager.NETWORK_PROVIDER &&
             (now - lastGpsFixMs) < 5000L && loc.accuracy > 35f
         ) {
@@ -63,14 +63,15 @@ class PhoneBridgeService : Service() {
             lastGpsFixMs = now
         }
 
+        val speedKmh = speedFilter.filter(loc.speed)
         val packet = GpsPacket(
             lat = loc.latitude,
             lon = loc.longitude,
             bearing = loc.bearing,
-            speedKmh = speedFilter.filter(loc.speed),
+            speedKmh = speedKmh,
             accM = loc.accuracy
         )
-        BridgeBus.updateLocation(loc.latitude, loc.longitude, loc.bearing)
+        BridgeBus.updateLocation(loc.latitude, loc.longitude, loc.bearing, speedKmh)
         sendJson(json.encodeToString(packet))
     }
 
@@ -91,7 +92,26 @@ class PhoneBridgeService : Service() {
             BridgeBus.navEvents.collect { sendJson(json.encodeToString(it)) }
         }
         scope.launch {
-            BridgeBus.destEvents.collect { sendJson(json.encodeToString(it)) }
+            BridgeBus.destEvents.collect { dest ->
+                sendJson(json.encodeToString(dest))
+                // Resolve shared Google Maps link directly into an OSM car route
+                val raw = dest.url.ifBlank { dest.query }.trim()
+                if (raw.contains("http://") || raw.contains("https://")) {
+                    val coords = OsmRouter.resolveSharedMapsLink(raw)
+                    if (coords != null) {
+                        val route = OsmRouter.fetchCarRoute(
+                            startLat = BridgeBus.lastLat.value,
+                            startLon = BridgeBus.lastLon.value,
+                            endLat = coords.first,
+                            endLon = coords.second
+                        )
+                        if (route != null) {
+                            val label = dest.query.ifBlank { "Tujuan Google Maps" }.take(32)
+                            BridgeBus.setActiveRoute(label, route)
+                        }
+                    }
+                }
+            }
         }
         scope.launch {
             BridgeBus.lyricOffsetMs.collect { offset ->
@@ -103,7 +123,6 @@ class PhoneBridgeService : Service() {
                 renderAndSendMapFrame()
             }
         }
-        // Periodic map frame refresh every 2 seconds while connected
         scope.launch {
             while (true) {
                 delay(2000L)
@@ -133,18 +152,19 @@ class PhoneBridgeService : Service() {
         if (!isRenderingMap.compareAndSet(false, true)) return
         try {
             val route = BridgeBus.activeRoute.value
+            val zoom = BridgeBus.computeEffectiveZoom()
             val b64 = NavMapRenderer.renderMapBase64(
                 lat = BridgeBus.lastLat.value,
                 lon = BridgeBus.lastLon.value,
                 headingDeg = BridgeBus.lastBearing.value,
                 route = route?.points,
-                zoom = BridgeBus.mapZoom.value,
-                darkMode = BridgeBus.mapDarkMode.value
+                zoom = zoom,
+                style = BridgeBus.mapStyle.value
             )
             if (!b64.isNullOrBlank()) {
                 val frame = MapFramePacket(
                     pngB64 = b64,
-                    zoom = BridgeBus.mapZoom.value,
+                    zoom = zoom,
                     activeRoute = route != null,
                     destName = BridgeBus.destName.value,
                     routeInfo = route?.summaryText().orEmpty()
@@ -177,7 +197,6 @@ class PhoneBridgeService : Service() {
                         locationListener
                     )
                 }
-                // Seed initial position immediately from last known location
                 val lastGps = locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                 val lastNet = locationManager?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
                 val best = lastGps ?: lastNet
@@ -207,10 +226,16 @@ class PhoneBridgeService : Service() {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 try {
-                    val header = json.decodeFromString<PacketHeader>(text)
-                    if (header.type == "media_cmd") {
-                        val cmd = json.decodeFromString<MediaCmdPacket>(text)
-                        mediaObserver?.executeCommand(cmd.action)
+                    when (json.decodeFromString<PacketHeader>(text).type) {
+                        "media_cmd" -> {
+                            val cmd = json.decodeFromString<MediaCmdPacket>(text)
+                            mediaObserver?.executeCommand(cmd.action)
+                        }
+                        "hu_config" -> {
+                            val cfg = json.decodeFromString<HuConfigPacket>(text)
+                            BridgeBus.setMapStyle(cfg.mapStyle)
+                            BridgeBus.setAutoZoom(cfg.autoZoom)
+                        }
                     }
                 } catch (_: Exception) {
                 }

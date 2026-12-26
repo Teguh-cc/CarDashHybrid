@@ -68,7 +68,8 @@ fun PhoneSetupScreen(
     val activeRoute by BridgeBus.activeRoute.collectAsState()
     val destName by BridgeBus.destName.collectAsState()
     val mapZoom by BridgeBus.mapZoom.collectAsState()
-    val mapDarkMode by BridgeBus.mapDarkMode.collectAsState()
+    val mapStyle by BridgeBus.mapStyle.collectAsState()
+    val autoZoom by BridgeBus.autoZoom.collectAsState()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -331,28 +332,58 @@ fun PhoneSetupScreen(
             }
         }
 
-        // Map zoom & theme controls
+        // Map zoom & style controls
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
-                onClick = { BridgeBus.setMapZoom(mapZoom - 1) },
+                onClick = { BridgeBus.setMapZoom(mapZoom - 1, disableAuto = true) },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text("Zoom -", fontSize = 12.sp)
             }
             OutlinedButton(
-                onClick = { BridgeBus.setMapZoom(mapZoom + 1) },
+                onClick = { BridgeBus.setMapZoom(mapZoom + 1, disableAuto = true) },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text("Zoom + ($mapZoom)", fontSize = 12.sp, maxLines = 1)
             }
             OutlinedButton(
-                onClick = { BridgeBus.toggleMapDarkMode() },
+                onClick = { BridgeBus.setAutoZoom(!autoZoom) },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text(if (mapDarkMode) "Gelap" else "Terang", fontSize = 12.sp)
+                Text(if (autoZoom) "Auto" else "Manual", fontSize = 12.sp)
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(
+                "dark_matter" to "Dark",
+                "voyager" to "Voyager",
+                "osm" to "OSM"
+            ).forEach { (id, label) ->
+                val selected = mapStyle == id
+                if (selected) {
+                    Button(
+                        onClick = { BridgeBus.setMapStyle(id) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                    ) {
+                        Text(label, fontSize = 12.sp, maxLines = 1)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { BridgeBus.setMapStyle(id) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                    ) {
+                        Text(label, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
             }
         }
 

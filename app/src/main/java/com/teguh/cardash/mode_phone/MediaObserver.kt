@@ -87,11 +87,17 @@ class MediaObserver(
         val isPlaying = state?.state == PlaybackState.STATE_PLAYING
 
         val artKey = "$title|$artist"
-        if (artKey != lastArtKey) {
-            lastArtKey = artKey
+        if (artKey != lastArtKey || lastArtB64 == null) {
+            if (artKey != lastArtKey) {
+                lastArtKey = artKey
+                lastArtB64 = null
+            }
             val bmp = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            lastArtB64 = bmp?.let { encodeThumbnail(it) }
+                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            if (bmp != null) {
+                lastArtB64 = encodeThumbnail(bmp)
+            }
         }
 
         if (title.isNotBlank() || artist.isNotBlank()) {

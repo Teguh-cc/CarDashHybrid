@@ -2,6 +2,7 @@ package com.teguh.cardash
 
 import android.content.Intent
 import android.os.Bundle
+import java.util.Calendar
 import com.teguh.cardash.core.model.DestPacket
 import com.teguh.cardash.mode_phone.BridgeBus
 import androidx.activity.ComponentActivity
@@ -52,12 +53,19 @@ class MainActivity : ComponentActivity() {
             val prefs = remember { AppPrefs(applicationContext) }
             val scope = rememberCoroutineScope()
             val mode by prefs.appMode.collectAsState(initial = AppMode.UNSET)
-            val darkMode by prefs.darkMode.collectAsState(initial = true)
-            val mapStyle by prefs.mapStyle.collectAsState(initial = "voyager")
-            val cartoApiKey by prefs.cartoApiKey.collectAsState(initial = "")
-            val northUp by prefs.northUp.collectAsState(initial = true)
+            val themeMode by prefs.themeMode.collectAsState(initial = "dark")
+            val mapStyle by prefs.mapStyle.collectAsState(initial = "dark_matter")
+            val autoZoom by prefs.autoZoom.collectAsState(initial = true)
+            val showSpeedometer by prefs.showSpeedometer.collectAsState(initial = true)
             val huIp by prefs.huIp.collectAsState(initial = "172.23.36.10")
             val speedLimit by prefs.speedLimitWarn.collectAsState(initial = 80)
+
+            val hour = remember(themeMode) { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+            val darkMode = when (themeMode) {
+                "light" -> false
+                "auto" -> hour >= 18 || hour < 6
+                else -> true
+            }
 
             MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
                 when (mode) {
@@ -66,14 +74,15 @@ class MainActivity : ComponentActivity() {
                     )
                     AppMode.HEAD_UNIT -> HuDashboardScreen(
                         darkMode = darkMode,
+                        themeMode = themeMode,
                         mapStyle = mapStyle,
-                        cartoApiKey = cartoApiKey,
-                        northUp = northUp,
+                        autoZoom = autoZoom,
+                        showSpeedometer = showSpeedometer,
                         speedLimitWarn = speedLimit,
-                        onToggleDarkMode = { scope.launch { prefs.setDarkMode(it) } },
+                        onChangeThemeMode = { scope.launch { prefs.setThemeMode(it) } },
                         onChangeMapStyle = { scope.launch { prefs.setMapStyle(it) } },
-                        onSaveCartoApiKey = { scope.launch { prefs.setCartoApiKey(it) } },
-                        onToggleNorthUp = { scope.launch { prefs.setNorthUp(it) } },
+                        onToggleAutoZoom = { scope.launch { prefs.setAutoZoom(it) } },
+                        onToggleShowSpeedometer = { scope.launch { prefs.setShowSpeedometer(it) } },
                         onSwitchMode = { scope.launch { prefs.setAppMode(AppMode.UNSET) } }
                     )
                     AppMode.PHONE -> PhoneSetupScreen(
